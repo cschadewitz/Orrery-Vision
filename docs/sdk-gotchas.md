@@ -29,7 +29,7 @@ There is one firmware font, no font size, and no emoji. Strings are stripped of 
 
 ## Network
 
-`app.json` whitelists exact origins. Wildcards are not accepted, and the whitelist is not a CORS bypass. The bridge reflects the request `Origin` and answers `OPTIONS` with `Authorization` allowed. Add the bridge origin with `node tools/set-bridge-origin.mjs` before a device install, then pack again. `http://127.0.0.1:8787` is listed for the simulator, which runs on the same machine. The phone cannot use that address to reach your computer.
+`app.json` whitelists exact origins. Wildcards are not accepted, and the whitelist is not a CORS bypass. The bridge reflects the request `Origin` and answers `OPTIONS` with `Authorization` allowed. Add the bridge origin with `node tools/set-bridge-origin.mjs`, or let `pnpm dev:device` add the LAN origin, before a device install, then pack again. The Even app may enforce the whitelist from that package rather than from a later edit or from the Vite dev server. `http://127.0.0.1:8787` is listed for the simulator, which runs on the same machine. The phone cannot use that address to reach your computer.
 
 ## Background
 

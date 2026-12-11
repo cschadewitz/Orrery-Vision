@@ -48,17 +48,31 @@ What you should see:
 
 `pnpm check` typechecks, runs the tests, and builds the Plugin.
 
-## Try it on G2 glasses
+## Try it on real glasses
 
-The simulator and the phone are different machines. Full steps, Tailscale, token commands, and packing are in [docs/setup.md](docs/setup.md). Short form:
+The phone cannot open `127.0.0.1`. On the same LAN:
 
-1. Issue an Orrery token that can answer but cannot grant standing rules: `orrery auth issue orrery-vision --preset client --runs-scope all`. Put it in `ORRERY_TOKEN`. Put a GitHub token that can read pull requests and checks in `GITHUB_TOKEN`. Set `ORRERY_MOCK=0` and `GITHUB_MOCK=0`.
-2. Publish the bridge on your tailnet (`tailscale serve` in front of port 8787 is the usual way). Do not expose it with Funnel.
-3. Allow that exact origin in the Plugin manifest: `node tools/set-bridge-origin.mjs https://your-machine.your-tailnet.ts.net`
-4. Set `VITE_BRIDGE_URL` to the same origin and restart `pnpm dev`.
-5. Scan a dev QR so the phone can load Vite: `npx @evenrealities/evenhub-cli@latest qr --url http://YOUR_LAN_IP:5173/?bridge=https://your-machine.your-tailnet.ts.net`
-6. Pair, if you did not set `BRIDGE_KEY`: the glasses show a code, and on the computer you run `pnpm pair ABCD-EFGH`.
-7. To install a package instead of using the QR: `pnpm --filter @orrery-vision/glasses build`, then `evenhub pack apps/glasses/app.json apps/glasses/dist -o orrery-vision.ehpk --sdk-ver 0.0.16`.
+```sh
+pnpm dev:device
+```
+
+That binds the bridge on `0.0.0.0:8787` and Vite on `0.0.0.0:5173`, picks a private IPv4 address, adds `http://<that-address>:8787` to `apps/glasses/app.json`, and runs `evenhub qr`. The QR opens Vite with `?bridge=` set to that origin, which the Plugin stores. To choose the address yourself: `pnpm dev:device -- --host 192.168.1.10` or `DEV_HOST=192.168.1.10 pnpm dev:device`. `--no-qr` prints the command and does not launch it:
+
+```sh
+npx --yes @evenrealities/evenhub-cli@latest qr --url "http://192.168.1.10:5173/?bridge=http://192.168.1.10:8787"
+```
+
+**Windows Firewall.** Windows 10 blocks inbound connections. In an Administrator PowerShell window:
+
+```powershell
+New-NetFirewallRule -DisplayName "Orrery Vision dev" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5173,8787
+```
+
+Remove it when you are done: `Remove-NetFirewallRule -DisplayName "Orrery Vision dev"`.
+
+**Pair before real tokens.** `.env.example` sets `BRIDGE_KEY=dev-bridge-key`. The dev Plugin sends that key, which is enough for the mocks. Clear `BRIDGE_KEY` and restart `pnpm dev:device` before you put a real `ORRERY_TOKEN` or `GITHUB_TOKEN` in `.env`. The glasses show a code. On this computer run `pnpm pair ABCD-EFGH`. Once the bridge rejects the shared key, the phone drops it and shows that code.
+
+**The packaged whitelist.** The script writes the LAN origin into `apps/glasses/app.json`. Leave that address out of git. The Even app may still enforce the network whitelist from the last package you installed, not from the file on disk and not from the Vite server. If the phone blocks the bridge, pack and upload again after that change. Tailscale, tokens, and packing are in [docs/setup.md](docs/setup.md).
 
 ## Gestures
 
@@ -78,7 +92,8 @@ See `.env.example`. `ORRERY_TOKEN` and `GITHUB_TOKEN` stay in the bridge process
 | Variable | Purpose |
 | --- | --- |
 | `BRIDGE_KEY` | Optional permanent key. Empty means pairing is required. |
-| `BRIDGE_HOST`, `BRIDGE_PORT` | Where the bridge listens. Default `127.0.0.1:8787`. |
+| `BRIDGE_HOST`, `BRIDGE_PORT` | Where the bridge listens. Default `127.0.0.1:8787`. `pnpm dev:device` binds `0.0.0.0`. |
+| `DEV_HOST` | LAN address `pnpm dev:device` puts in the QR and the whitelist. |
 | `ORRERY_URL`, `ORRERY_TOKEN` | Daemon HTTP origin and bearer token. |
 | `ORRERY_MOCK` | `1` forces the mock, `0` requires a token, empty mocks when the token is empty. |
 | `GITHUB_TOKEN`, `GITHUB_MOCK` | Same idea for GitHub. |

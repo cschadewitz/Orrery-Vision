@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "node tools/dev.mjs",
+    "dev:device": "node tools/dev-device.mjs",
     "pair": "pnpm --filter @orrery-vision/bridge pair",
     "test": "vitest run",
     "typecheck": "pnpm -r --if-present typecheck",

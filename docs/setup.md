@@ -66,7 +66,29 @@ The bridge sends one GraphQL query to `https://api.github.com/graphql` for the v
 
 ## 5. Reach the bridge from the phone
 
-The simulator uses `127.0.0.1` because it runs on your computer. The phone does not. Put the bridge on your tailnet and keep it off the public internet.
+The simulator uses `127.0.0.1` because it runs on your computer. The phone does not.
+
+For a LAN preview, `pnpm dev:device` binds the bridge on `0.0.0.0:8787` and Vite on port 5173, writes `http://<lan-ip>:8787` into `apps/glasses/app.json`, and runs:
+
+```sh
+npx --yes @evenrealities/evenhub-cli@latest qr --url "http://<lan-ip>:5173/?bridge=http://<lan-ip>:8787"
+```
+
+Pass `--no-qr` to print that command without launching it. Set `DEV_HOST` or pass `--host` after `--` when the machine has more than one address.
+
+On Windows 10, allow the two dev ports from an Administrator PowerShell:
+
+```powershell
+New-NetFirewallRule -DisplayName "Orrery Vision dev" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5173,8787
+```
+
+`Remove-NetFirewallRule -DisplayName "Orrery Vision dev"` deletes that rule.
+
+`BRIDGE_KEY=dev-bridge-key` is for the simulator and for mocks. Clear it and restart before adding a real Orrery or GitHub token, then run `pnpm pair` with the code on the glasses. The dev Plugin sends the shared key only when the phone has nothing stored. A rejection clears that stored key and starts pairing.
+
+The Even app may enforce `app.json` from the package you last installed. A QR session loads the page from Vite, but a whitelist edit on disk does not change an already installed package. Pack again after the origin changes.
+
+To keep the bridge off the LAN and publish it only on your tailnet:
 
 ```sh
 # bridge bound to localhost, published only on your tailnet
