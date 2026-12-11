@@ -85,6 +85,19 @@ Remove it when you are done: `Remove-NetFirewallRule -DisplayName "Orrery Vision
 
 A single tap is delivered with no `eventType`. The app treats a missing type as a click only when a system or list event is actually present.
 
+## Transitions
+
+Opening a pull request, a run, or a message sweeps that text in from the right, beside the list it came from. Opening an Orrery gate or question raises its text from the bottom until it fills the screen. Double-tap plays the same frames in reverse, then rebuilds the list. A gesture during a transition skips to the end of that transition and then runs.
+
+The glasses cannot move a container without a rebuild, and a rebuild flickers, so each transition rebuilds once and then only changes text. Defaults are 4 frames at 80 ms. On the dev URL:
+
+```text
+http://127.0.0.1:5173/?motion=0
+http://127.0.0.1:5173/?frames=6&frameMs=120
+```
+
+`motion=0` (or `off`) disables the animation. `frames` is clamped to 1–12 and `frameMs` to 16–500. The same keys work next to `?bridge=`. A stored `localStorage` value `ov.motion=off` disables them when the query is silent. The defaults live in `packages/shared/src/motion.ts` (`DEFAULT_MOTION`). If a frame's text update takes longer than `frameMs`, the next intermediate frame is dropped instead of waiting in a queue.
+
 ## Environment
 
 See `.env.example`. `ORRERY_TOKEN` and `GITHUB_TOKEN` stay in the bridge process. The glasses store a bridge URL and a bridge session key.

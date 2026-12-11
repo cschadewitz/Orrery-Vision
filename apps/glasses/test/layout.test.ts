@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { initialModel, pageFor, reduce, type InboxSnapshot } from "@orrery-vision/shared";
 import { OPTION_ROW } from "@orrery-vision/shared";
-import { CANVAS_HEIGHT, CANVAS_WIDTH, layoutFor } from "../src/layout.js";
+import { CANVAS_HEIGHT, CANVAS_WIDTH, layoutFor, PANEL_WIDTH, rightPanelLayout } from "../src/layout.js";
 
 const inbox: InboxSnapshot = {
   asOf: "2026-12-11T04:00:00.000Z",
@@ -70,5 +70,30 @@ describe("glasses layout", () => {
     });
     const header = layoutFor(pages[0]!).find((box) => box.name === "header");
     expect(header && header.height).toBeLessThan(120);
+  });
+
+  it("keeps a read-only detail in a right-hand column beside the list", () => {
+    let model = initialModel(Date.parse(inbox.asOf));
+    model = reduce(model, { type: "paired" }).model;
+    model = reduce(model, { type: "inbox", snapshot: inbox }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    const list = pageFor(model);
+    const boxes = rightPanelLayout(list, "Repo #7\nShow gates");
+    expect(boxes.filter((box) => box.capture)).toHaveLength(1);
+    const panel = boxes.find((box) => box.name === "panel");
+    const items = boxes.find((box) => box.name === "items");
+    expect(panel).toMatchObject({
+      x: CANVAS_WIDTH - PANEL_WIDTH,
+      y: 0,
+      width: PANEL_WIDTH,
+      height: CANVAS_HEIGHT,
+      capture: true,
+    });
+    expect(items).toMatchObject({ x: 0, capture: false });
+    expect((items?.x ?? 0) + (items?.width ?? 0)).toBe(panel?.x);
+    for (const box of boxes) {
+      expect(box.x + box.width).toBeLessThanOrEqual(CANVAS_WIDTH);
+      expect(box.y + box.height).toBeLessThanOrEqual(CANVAS_HEIGHT);
+    }
   });
 });

@@ -39,9 +39,9 @@ export function rowLabel(label: string): string {
   return pxTruncate(oneLine(label), LIST_ROW_PX);
 }
 
-/** Header height for a menu, tight to the wrapped lines. */
-export function menuHeaderHeight(text: string): number {
-  const inner = CANVAS_WIDTH - 2 * BODY_PAD;
+/** Header height for a menu, tight to the wrapped lines. `width` is the container width. */
+export function menuHeaderHeight(text: string, width = CANVAS_WIDTH): number {
+  const inner = Math.max(8, width - 2 * BODY_PAD);
   const lines = Math.max(1, measureTextWrap(text, inner).lineCount);
   const height = lines * LINE_HEIGHT + 2 * BODY_PAD;
   return Math.min(CANVAS_HEIGHT - OPTION_ROW, height);

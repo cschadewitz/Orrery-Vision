@@ -15,7 +15,7 @@ Limits that the layout tests pin:
 
 ## Updating text
 
-`textContainerUpgrade` is the flicker-free update. The painter uses it when the list structure is unchanged (the landing count, a confirm hint, a run's elapsed time). Changing the list means `rebuildPageContainer`, which the firmware requires. `createStartUpPageContainer` runs once.
+`textContainerUpgrade` is the flicker-free update. The painter uses it when the list structure is unchanged (the landing count, a confirm hint, a run's elapsed time, a transition frame). Changing the list means `rebuildPageContainer`, which the firmware requires and which flickers. A transition rebuilds once, then moves the text with upgrades. `createStartUpPageContainer` runs once. The display has no fill, and LVGL drops a leading normal space, so a panel cannot slide on top of a list. Read-only details sit in their own column.
 
 ## Taps
 

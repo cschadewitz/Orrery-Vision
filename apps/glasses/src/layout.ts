@@ -26,6 +26,66 @@ export interface LayoutBox {
   padding?: number;
 }
 
+/** Width of the read-only detail column. The list keeps the strip to its left. */
+export const PANEL_WIDTH = 392;
+export const PANEL_PAD = 2;
+export const PANEL_BORDER = 1;
+
+export function panelInnerWidth(): number {
+  return PANEL_WIDTH - 2 * (PANEL_PAD + PANEL_BORDER);
+}
+
+/**
+ * Inbox or runs list on the left, detail text in a full-height column on the right.
+ * The two regions do not overlap: the display has no fill, so a panel on top of
+ * the list would show both texts at once.
+ */
+export function rightPanelLayout(list: PageModel, panelText: string): LayoutBox[] {
+  const listWidth = CANVAS_WIDTH - PANEL_WIDTH;
+  const headerHeight = menuHeaderHeight(list.text, listWidth);
+  return [
+    {
+      kind: "text",
+      id: 1,
+      name: "header",
+      x: 0,
+      y: 0,
+      width: listWidth,
+      height: headerHeight,
+      capture: false,
+      content: list.text,
+      borderWidth: 0,
+      padding: BODY_PAD,
+    },
+    {
+      kind: "list",
+      id: 2,
+      name: "items",
+      x: 0,
+      y: headerHeight,
+      width: listWidth,
+      height: CANVAS_HEIGHT - headerHeight,
+      capture: false,
+      items: list.listItems ?? [],
+      borderWidth: 1,
+      padding: BODY_PAD,
+    },
+    {
+      kind: "text",
+      id: 3,
+      name: "panel",
+      x: listWidth,
+      y: 0,
+      width: PANEL_WIDTH,
+      height: CANVAS_HEIGHT,
+      capture: true,
+      content: panelText,
+      borderWidth: PANEL_BORDER,
+      padding: PANEL_PAD,
+    },
+  ];
+}
+
 /** Absolute containers for one page. Exactly one of them captures input. */
 export function layoutFor(page: PageModel): LayoutBox[] {
   if (page.variant === "choices" && page.choices && page.choices.length > 0) {

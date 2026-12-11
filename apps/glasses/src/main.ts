@@ -2,26 +2,42 @@ import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
 import {
   gestureEvent,
   initialModel,
+  motionFromSearch,
   pageFor,
+  pageTransition,
   reduce,
+  sweepFrames,
+  textLineBudget,
   type Effect,
   type ModelEvent,
+  type PageModel,
+  type Screen,
 } from "@orrery-vision/shared";
-import { layoutFor } from "./layout.js";
+import { CANVAS_HEIGHT, layoutFor, PANEL_BORDER, PANEL_PAD, panelInnerWidth, rightPanelLayout, type LayoutBox } from "./layout.js";
 import { createPainter } from "./render.js";
+import { playTransition } from "./transition.js";
 import { bridgeUrlFromEnv, devBridgeKey, openSession, Unauthorized, type BridgeSession } from "./session.js";
 import { createStorage } from "./storage.js";
 
 const URL_KEY = "ov.bridgeUrl";
 const TOKEN_KEY = "ov.bridgeKey";
 
+const MOTION_KEY = "ov.motion";
+
 const hub = await waitForEvenAppBridge();
 const storage = createStorage(hub);
 const painter = createPainter(hub);
+const motion = motionFromSearch(location.search, storedMotion());
 let model = initialModel(Date.now());
 let session: BridgeSession | undefined;
-let painting = false;
-let paintAgain = false;
+let presenting = false;
+let skipMotion = false;
+let presentAgain = false;
+let pendingGesture: ModelEvent | null = null;
+let shownScreen: Screen = model.screen;
+let shownPage: PageModel = pageFor(model);
+/** List left in place under a right-hand detail panel. */
+let covered: PageModel | null = null;
 
 hub.onEvenHubEvent((event) => {
   const gesture = gestureEvent(event);
@@ -32,7 +48,7 @@ setInterval(() => dispatch({ type: "clock", now: Date.now() }), 1000);
 void boot();
 
 async function boot(): Promise<void> {
-  await draw();
+  await present();
   const params = new URLSearchParams(location.search);
   const queryUrl = params.get("bridge")?.trim() ?? "";
   const queryKey = params.get("key")?.trim() ?? "";
@@ -56,29 +72,112 @@ async function boot(): Promise<void> {
 }
 
 function dispatch(event: ModelEvent): void {
+  if (presenting && isGesture(event)) {
+    skipMotion = true;
+    pendingGesture = event;
+    return;
+  }
+  if (presenting) {
+    const next = reduce(model, event);
+    model = next.model;
+    for (const effect of next.effects) void runEffect(effect);
+    presentAgain = true;
+    return;
+  }
+  commit(event);
+}
+
+function commit(event: ModelEvent): void {
   const next = reduce(model, event);
   model = next.model;
-  void draw();
+  void present();
   for (const effect of next.effects) void runEffect(effect);
 }
 
-async function draw(): Promise<void> {
-  if (painting) {
-    paintAgain = true;
+async function present(): Promise<void> {
+  if (presenting) {
+    presentAgain = true;
     return;
   }
-  painting = true;
+  presenting = true;
+  const fromScreen = shownScreen;
+  const fromPage = shownPage;
   try {
-    const page = pageFor(model);
-    await painter.paint(layoutFor(page), page.rebuildKey);
-    const status = document.querySelector("#status");
-    if (status) status.textContent = page.text;
-  } finally {
-    painting = false;
-    if (paintAgain) {
-      paintAgain = false;
-      void draw();
+    const toScreen = model.screen;
+    const toPage = pageFor(model);
+    const change = pageTransition(fromScreen.name, toScreen.name);
+    if (change?.phase === "open" && change.slide === "right" && fromPage.listItems) covered = fromPage;
+    if (change && motion.enabled) {
+      skipMotion = false;
+      await playTransition({
+        phase: change.phase,
+        slide: change.slide,
+        from: fromPage,
+        to: toPage,
+        covered,
+        settings: motion,
+        skipped: () => skipMotion,
+        paint: (boxes, key) => paint(boxes, key, frameText(boxes)),
+      });
     }
+    if (detailIsRight(model.screen.name) && covered?.listItems) {
+      const view = rightView(pageFor(model), covered);
+      await paint(view.boxes, view.key, pageFor(model).text);
+    } else {
+      covered = null;
+      const page = pageFor(model);
+      await paint(layoutFor(page), page.rebuildKey, page.text);
+    }
+    shownScreen = model.screen;
+    shownPage = pageFor(model);
+  } finally {
+    presenting = false;
+    const gesture = pendingGesture;
+    pendingGesture = null;
+    skipMotion = false;
+    if (gesture) {
+      presentAgain = false;
+      commit(gesture);
+    }
+    else if (presentAgain) {
+      presentAgain = false;
+      void present();
+    }
+  }
+}
+
+function rightView(page: PageModel, list: PageModel): { boxes: LayoutBox[]; key: string } {
+  const budget = textLineBudget(CANVAS_HEIGHT, PANEL_PAD, PANEL_BORDER);
+  const text = sweepFrames(page.text, panelInnerWidth(), 1, budget)[0] ?? page.text;
+  return {
+    boxes: rightPanelLayout(list, text),
+    key: `right:${page.rebuildKey}:${list.rebuildKey}`,
+  };
+}
+
+function detailIsRight(name: string): boolean {
+  return name === "pr" || name === "run" || name === "message";
+}
+
+function frameText(boxes: LayoutBox[]): string {
+  return boxes.find((box) => box.capture && box.kind === "text")?.content ?? "";
+}
+
+async function paint(boxes: LayoutBox[], key: string, statusText: string): Promise<void> {
+  await painter.paint(boxes, key);
+  const status = document.querySelector("#status");
+  if (status) status.textContent = statusText;
+}
+
+function isGesture(event: ModelEvent): boolean {
+  return event.type === "tap" || event.type === "doubleTap" || event.type === "longPress" || event.type === "listSelect" || event.type === "scroll";
+}
+
+function storedMotion(): string | null {
+  try {
+    return localStorage.getItem(MOTION_KEY);
+  } catch {
+    return null;
   }
 }
 
