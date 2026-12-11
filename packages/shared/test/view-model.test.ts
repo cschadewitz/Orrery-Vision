@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InboxSnapshot, OrreryInboxItem, RunsSnapshot } from "../src/protocol.js";
+import { bodyInner, pageFits } from "../src/pages.js";
 import { initialModel, pageFor, reduce, type Model } from "../src/view-model.js";
 
 const allow: OrreryInboxItem = {
@@ -88,22 +89,60 @@ describe("needs-you view model", () => {
     let model = withData();
     model = reduce(model, { type: "listSelect", index: 0 }).model;
     model = reduce(model, { type: "listSelect", index: 0 }).model;
-    const armed = reduce(model, { type: "listSelect", index: 0 });
+    const opened = pageFor(model);
+    expect(opened.variant).toBe("choices");
+    expect(opened.choices?.map((choice) => choice.label)).toEqual(["[Allow once]", "Deny"]);
+    expect(opened.choices?.map((choice) => choice.focused)).toEqual([true, false]);
+    expect(opened.text.toLowerCase()).not.toContain("always");
+
+    const armed = reduce(model, { type: "tap" });
     expect(armed.effects).toEqual([]);
     expect(armed.model.pendingOptionId).toBe("allow");
     expect(pageFor(armed.model).text).toContain("Tap again to confirm.");
-    expect(pageFor(armed.model).listItems).toEqual(["Allow once", "Deny"]);
-    expect(pageFor(armed.model).text.toLowerCase()).not.toContain("allow always");
 
-    const switched = reduce(armed.model, { type: "listSelect", index: 1 });
-    expect(switched.effects).toEqual([]);
-    expect(switched.model.pendingOptionId).toBe("deny");
+    const moved = reduce(armed.model, { type: "scroll", direction: "down" });
+    expect(moved.effects).toEqual([]);
+    expect(moved.model.optionFocus).toBe(1);
+    expect(moved.model.pendingOptionId).toBeUndefined();
+    expect(pageFor(moved.model).choices?.map((choice) => choice.label)).toEqual(["Allow once", "[Deny]"]);
 
-    const confirmed = reduce(switched.model, { type: "listSelect", index: 1 });
+    const rearmed = reduce(moved.model, { type: "tap" });
+    expect(rearmed.model.pendingOptionId).toBe("deny");
+    const confirmed = reduce(rearmed.model, { type: "tap" });
     expect(confirmed.effects).toEqual([{ type: "answer", requestId: "req-allow", runId: "run-1", optionId: "deny" }]);
     expect(confirmed.model.busy).toBe(true);
-    const ignored = reduce(confirmed.model, { type: "listSelect", index: 1 });
+    const ignored = reduce(confirmed.model, { type: "tap" });
     expect(ignored.effects).toEqual([]);
+  });
+
+  it("pages a long question above the option row and only then moves the highlight", () => {
+    const long = { ...allow, question: `START ${"word ".repeat(180)}END` };
+    let model = withData();
+    model = reduce(model, { type: "inbox", snapshot: { ...inbox, items: [long, ...inbox.items.slice(1)] } }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    const first = pageFor(model);
+    const inner = bodyInner(true);
+    expect(first.pageCount).toBeGreaterThan(1);
+    expect(first.text).toContain("START");
+    expect(first.text).not.toContain("END");
+    expect(first.text).toContain("1/");
+    expect(pageFits(first.text, inner.width, inner.height)).toBe(true);
+    expect(first.choices).toHaveLength(2);
+
+    const next = reduce(model, { type: "scroll", direction: "down" });
+    expect(next.model.pageIndex).toBe(1);
+    expect(next.model.optionFocus).toBe(0);
+    let paged = model;
+    for (let step = 0; step < 8 && pageFor(paged).pageIndex < pageFor(paged).pageCount - 1; step++) {
+      paged = reduce(paged, { type: "scroll", direction: "down" }).model;
+    }
+    const last = pageFor(paged);
+    expect(last.pageIndex).toBe(last.pageCount - 1);
+    expect(last.text).toContain("END");
+    expect(pageFits(last.text, inner.width, inner.height)).toBe(true);
+    const moved = reduce(paged, { type: "scroll", direction: "down" });
+    expect(moved.model.optionFocus).toBe(1);
   });
 
   it("does not answer a free-text question", () => {
@@ -169,8 +208,8 @@ describe("needs-you view model", () => {
     let model = withData();
     model = reduce(model, { type: "listSelect", index: 0 }).model;
     model = reduce(model, { type: "listSelect", index: 0 }).model;
-    model = reduce(model, { type: "listSelect", index: 0 }).model;
-    const confirmed = reduce(model, { type: "listSelect", index: 0 });
+    model = reduce(model, { type: "tap" }).model;
+    const confirmed = reduce(model, { type: "tap" });
     const failed = reduce(confirmed.model, { type: "answerResult", ok: false, detail: "Daemon refused" });
     expect(failed.model.screen).toEqual({ name: "gate", id: "req-allow" });
     expect(failed.model.pendingOptionId).toBeUndefined();

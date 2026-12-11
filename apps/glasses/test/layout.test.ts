@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { initialModel, pageFor, reduce, type InboxSnapshot } from "@orrery-vision/shared";
+import { OPTION_ROW } from "@orrery-vision/shared";
 import { CANVAS_HEIGHT, CANVAS_WIDTH, layoutFor } from "../src/layout.js";
 
 const inbox: InboxSnapshot = {
@@ -51,8 +52,23 @@ describe("glasses layout", () => {
     }
 
     const gate = pages[1]!;
-    expect(gate.listItems).toEqual(["Allow once"]);
+    expect(gate.choices?.map((choice) => choice.label)).toEqual(["[Allow once]"]);
+    expect(gate.listItems).toBeNull();
     expect(gate.text).not.toContain("👍");
     expect(gate.text.toLowerCase()).not.toContain("always");
+
+    const boxes = layoutFor(gate);
+    expect(boxes.filter((box) => box.capture)).toHaveLength(1);
+    expect(boxes[0]).toMatchObject({ name: "body", capture: true, y: 0, height: CANVAS_HEIGHT - OPTION_ROW });
+    expect(boxes[1]).toMatchObject({
+      name: "opt0",
+      capture: false,
+      y: CANVAS_HEIGHT - OPTION_ROW,
+      height: OPTION_ROW,
+      borderWidth: 2,
+      content: "[Allow once]",
+    });
+    const header = layoutFor(pages[0]!).find((box) => box.name === "header");
+    expect(header && header.height).toBeLessThan(120);
   });
 });

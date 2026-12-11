@@ -19,8 +19,10 @@ describe("interpretHubEvent", () => {
     });
   });
 
-  it("ignores text scroll boundaries and keeps double tap and foreground", () => {
-    expect(interpretHubEvent({ textEvent: { eventType: 1 } })).toBeNull();
+  it("reads swipe as text scroll and keeps double tap and foreground", () => {
+    expect(interpretHubEvent({ textEvent: { eventType: 1 } })).toEqual({ type: "scroll", direction: "up" });
+    expect(interpretHubEvent({ textEvent: { eventType: 2 } })).toEqual({ type: "scroll", direction: "down" });
+    expect(interpretHubEvent({ textEvent: { eventType: 3 } })).toEqual({ type: "doubleTap" });
     expect(interpretHubEvent({ sysEvent: { eventType: 3 } })).toEqual({ type: "doubleTap" });
     expect(interpretHubEvent({ sysEvent: { eventType: 4 } })).toEqual({ type: "foreground" });
     expect(interpretHubEvent({ sysEvent: { eventType: 9 } })).toEqual({ type: "longPress" });

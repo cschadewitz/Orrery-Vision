@@ -4,14 +4,14 @@ Checked against the Even Hub docs (display, device APIs, networking, background 
 
 ## The page is not HTML
 
-The Plugin runs in a WebView on the phone. The glasses composite a 576 by 288 canvas from containers. This app draws one text container and, on lists, one list container. It does not try to render the DOM on the glasses.
+The Plugin runs in a WebView on the phone. The glasses composite a 576 by 288 canvas from containers. Menus draw a short header plus one list. A gate draws one body text container and one text container per choice, in a single row along the bottom. It does not try to render the DOM on the glasses.
 
 Limits that the layout tests pin:
 
-- At most 4 image containers and 8 other containers. This app uses at most 2.
-- Container names are at most 16 characters (`header`, `items`, `main`).
-- List rows are at most 20, and each label is clamped to 64 characters.
-- Exactly one container has `isEventCapture: 1`.
+- At most 4 image containers and 8 other containers. A gate uses one body plus at most 7 choice chips.
+- Container names are at most 16 characters (`header`, `items`, `body`, `opt0`).
+- List rows are at most 20. Each label is truncated to the row width and to 64 characters.
+- Exactly one container has `isEventCapture: 1`. On a gate that is the body. Choice highlight is app state, drawn with a border and brackets.
 
 ## Updating text
 
@@ -21,11 +21,11 @@ Limits that the layout tests pin:
 
 A single tap arrives with `eventType` omitted, because `CLICK_EVENT` is protobuf zero. `interpretHubEvent` defaults that zero only after it has seen a `sysEvent` or `listEvent`. Defaulting `event.sysEvent?.eventType` would treat unrelated events as taps.
 
-List swipes move the firmware highlight and do not emit one event per row. A tap on the focused row arrives as `listEvent`. A double tap, including on a list, arrives as `sysEvent`. On the root page (landing, pairing, or a failed boot) a double tap calls `shutDownPageContainer(1)`, which is the system exit dialog. Anywhere else, a double tap pops the screen.
+List swipes move the firmware highlight and do not emit one event per row. A tap on the focused row arrives as `listEvent`. On a gate the body captures input, so a swipe arrives as `textEvent` `SCROLL_TOP_EVENT` or `SCROLL_BOTTOM_EVENT` and moves the choice highlight (or turns the page when the question does not fit). A double tap, including on a list, arrives as `sysEvent`. On the root page (landing, pairing, or a failed boot) a double tap calls `shutDownPageContainer(1)`, which is the system exit dialog. Anywhere else, a double tap pops the screen.
 
 ## Text, emoji, and the one font
 
-There is one firmware font, no font size, and no emoji. Strings are stripped of emoji and control characters before they are measured into a container. Long questions are truncated with `...`. A free-text Orrery question cannot be typed on the glasses, so the detail screen says to answer it on the computer.
+There is one firmware font, no font size, and no emoji. Strings are stripped of emoji and control characters before they are measured into a container. `@evenrealities/pretext` measures wrap and truncates choice labels to the chip width. A question that is taller than the body is split into pages. A free-text Orrery question cannot be typed on the glasses, so the detail screen says to answer it on the computer.
 
 ## Network
 

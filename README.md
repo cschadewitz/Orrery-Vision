@@ -21,7 +21,7 @@ flowchart LR
 | `services/bridge` | Node service. CORS, pairing, Orrery and GitHub proxies. |
 | `packages/shared` | Bridge messages and the view model the glasses render. |
 
-The landing page shows how many Orrery inputs are waiting. The inbox lists those inputs and your open pull requests with CI status. Swipe moves, tap opens. On a gate, tap an option and tap it again to confirm. Double-tap goes back. On the landing page it calls the system exit dialog. **Agent runs** lists active runs with their phase and elapsed time. Orrery pushes `run.changed` and `input.*` notifications. The bridge refetches when those arrive.
+The landing page shows how many Orrery inputs are waiting. The inbox lists those inputs and your open pull requests with CI status. Swipe moves, tap opens. On a gate the choices sit in one row at the bottom and the question uses the rest of the screen, turning a page when it does not fit. Swipe moves the highlight. Tap, then tap again, to confirm. Double-tap goes back. On the landing page it calls the system exit dialog. **Agent runs** lists active runs with their phase and elapsed time. Orrery pushes `run.changed` and `input.*` notifications. The bridge refetches when those arrive.
 
 ## Try it in the simulator
 

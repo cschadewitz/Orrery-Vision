@@ -1,10 +1,24 @@
 import { interpretHubEvent, type Gesture, type HubEventLike } from "./events.js";
 import { visibleOptions } from "./options.js";
-import type { InboxItem, InboxSnapshot, OrreryInboxItem, RunProgressItem, RunsSnapshot } from "./protocol.js";
-import { clampChars, formatElapsed, oneLine } from "./text.js";
+import {
+  bodyInner,
+  chipLabel,
+  choiceInnerWidth,
+  composePages,
+  MAX_CHOICES,
+  rowLabel,
+} from "./pages.js";
+import type { GateOptionView, InboxItem, InboxSnapshot, OrreryInboxItem, RunProgressItem, RunsSnapshot } from "./protocol.js";
+import { clampChars, formatElapsed, glassesText, oneLine } from "./text.js";
 
 export const LIST_ITEM_MAX = 64;
 export const LIST_MAX = 20;
+
+export interface ChoiceChip {
+  id: string;
+  label: string;
+  focused: boolean;
+}
 
 export type Screen =
   | { name: "booting" }
@@ -24,6 +38,10 @@ export interface Model {
   inbox: InboxSnapshot | null;
   runs: RunsSnapshot | null;
   pendingOptionId?: string;
+  /** Highlighted choice on a gate. Swipe moves this. It is not a firmware list index. */
+  optionFocus: number;
+  /** Body page when the story is taller than the text container. */
+  pageIndex: number;
   status?: string;
   busy: boolean;
   now: number;
@@ -57,10 +75,14 @@ export interface PageModel {
   root: boolean;
   /** Changes when the container structure or list contents change. Header copy can change without it. */
   rebuildKey: string;
-  variant: "menu" | "gate" | "text";
+  variant: "menu" | "choices" | "text";
   text: string;
   listItems: string[] | null;
   selectable: boolean[];
+  /** Side-by-side actions. Null on menus and read-only pages. */
+  choices: ChoiceChip[] | null;
+  pageCount: number;
+  pageIndex: number;
 }
 
 export function initialModel(now: number): Model {
@@ -70,6 +92,8 @@ export function initialModel(now: number): Model {
     stack: [],
     inbox: null,
     runs: null,
+    optionFocus: 0,
+    pageIndex: 0,
     busy: false,
     now,
   };
@@ -93,7 +117,9 @@ export function reduce(model: Model, event: ModelEvent): Reduction {
           effects: [{ type: "retry" }],
         };
       }
-      return { model, effects: [] };
+      return tapChoice(model);
+    case "scroll":
+      return scroll(model, event.direction);
     case "listSelect":
       return select(model, event.index);
     case "inbox":
@@ -172,20 +198,19 @@ export function pageFor(model: Model): PageModel {
   const root = model.stack.length === 0;
   switch (model.screen.name) {
     case "booting":
-      return textPage(root, "boot", bootingText());
+      return textPage(model, root, "boot", "Orrery Vision\nConnecting to the bridge.", "Double-tap exits.");
     case "pair":
-      return textPage(root, "pair", pairText(model));
+      return textPage(model, root, "pair", pairStory(model), model.status ?? "Double-tap exits.");
     case "message":
-      return textPage(root, `message:${model.screen.message}`, messageText(model.screen, root));
-    case "landing":
-      return {
+      return textPage(
+        model,
         root,
-        rebuildKey: "landing",
-        variant: "menu",
-        text: landingText(model),
-        listItems: ["Inbox", "Agent runs"],
-        selectable: [true, true],
-      };
+        `message:${model.screen.message}`,
+        model.screen.message,
+        join(model.screen.retry ? "Tap to retry." : "", root ? "Double-tap exits." : "Double-tap back."),
+      );
+    case "landing":
+      return menuPage(root, "landing", landingText(model), ["Inbox", "Agent runs"], [true, true]);
     case "inbox":
       return listPage(root, "menu", inboxText(model), inboxEntries(model.inbox));
     case "runs":
@@ -193,11 +218,11 @@ export function pageFor(model: Model): PageModel {
     case "gate":
       return gatePage(model, root);
     case "pr":
-      return textPage(root, `pr:${model.screen.id}:${prOf(model)?.ci ?? ""}`, prText(model));
+      return textPage(model, root, `pr:${model.screen.id}:${prOf(model)?.ci ?? ""}`, prStory(model), "Read only. Double-tap back.");
     case "run":
-      return textPage(root, `run:${model.screen.id}:${runOf(model)?.phase ?? ""}`, runText(model));
+      return textPage(model, root, `run:${model.screen.id}:${runOf(model)?.phase ?? ""}`, runStory(model), "Double-tap back.");
     default:
-      return textPage(root, "boot", bootingText());
+      return textPage(model, root, "boot", "Orrery Vision\nConnecting to the bridge.", "Double-tap exits.");
   }
 }
 
@@ -229,21 +254,46 @@ function select(model: Model, index: number): Reduction {
     return go(model, { name: "run", id: run.id });
   }
 
-  if (model.screen.name === "gate") {
-    const gate = gateOf(model);
-    if (!gate || !gate.answerable) return { model, effects: [] };
-    const option = visibleOptions(gate.options)[index];
-    if (!option) return { model, effects: [] };
-    if (model.pendingOptionId === option.id) {
-      return {
-        model: { ...model, busy: true, status: "Sending" },
-        effects: [{ type: "answer", requestId: gate.id, runId: gate.runId, optionId: option.id }],
-      };
-    }
-    const hint = option.destructive ? "Destructive. Tap again to confirm." : "Tap again to confirm.";
-    return { model: { ...model, pendingOptionId: option.id, status: hint }, effects: [] };
-  }
+  return { model, effects: [] };
+}
 
+function tapChoice(model: Model): Reduction {
+  if (model.busy || model.screen.name !== "gate") return { model, effects: [] };
+  const gate = gateOf(model);
+  if (!gate || !gate.answerable) return { model, effects: [] };
+  const options = shownOptions(gate);
+  const option = options[Math.min(model.optionFocus, Math.max(0, options.length - 1))];
+  if (!option) return { model, effects: [] };
+  if (model.pendingOptionId === option.id) {
+    return {
+      model: { ...model, busy: true, status: "Sending" },
+      effects: [{ type: "answer", requestId: gate.id, runId: gate.runId, optionId: option.id }],
+    };
+  }
+  const status = option.destructive ? "Destructive. Tap again." : "Tap again to confirm.";
+  return { model: { ...model, pendingOptionId: option.id, status }, effects: [] };
+}
+
+function scroll(model: Model, direction: "up" | "down"): Reduction {
+  if (model.busy) return { model, effects: [] };
+  const page = pageFor(model);
+  const index = Math.min(model.pageIndex, Math.max(0, page.pageCount - 1));
+  if (page.choices && page.choices.length > 0) {
+    const last = page.pageCount - 1;
+    if (direction === "down" && index < last) return { model: { ...model, pageIndex: index + 1 }, effects: [] };
+    if (direction === "up" && index > 0) return { model: { ...model, pageIndex: index - 1 }, effects: [] };
+    const count = page.choices.length;
+    const focus = Math.min(model.optionFocus, count - 1);
+    const next = direction === "down" ? (focus + 1) % count : (focus - 1 + count) % count;
+    return {
+      model: { ...model, optionFocus: next, pageIndex: index, pendingOptionId: undefined, status: undefined },
+      effects: [],
+    };
+  }
+  if (page.pageCount > 1) {
+    if (direction === "down" && index < page.pageCount - 1) return { model: { ...model, pageIndex: index + 1 }, effects: [] };
+    if (direction === "up" && index > 0) return { model: { ...model, pageIndex: index - 1 }, effects: [] };
+  }
   return { model, effects: [] };
 }
 
@@ -251,8 +301,11 @@ function applyInbox(model: Model, snapshot: InboxSnapshot): Reduction {
   let next: Model = { ...model, inbox: snapshot };
   if (next.screen.name === "gate") {
     const id = next.screen.id;
-    if (!snapshot.items.some((item) => item.kind === "orrery" && item.id === id)) {
+    const still = snapshot.items.find((item) => item.kind === "orrery" && item.id === id);
+    if (!still || still.kind !== "orrery") {
       next = { ...pop(next), status: "Settled" };
+    } else if (next.pendingOptionId && !shownOptions(still).some((option) => option.id === next.pendingOptionId)) {
+      next = { ...next, pendingOptionId: undefined };
     }
   }
   return { model: next, effects: [] };
@@ -260,7 +313,15 @@ function applyInbox(model: Model, snapshot: InboxSnapshot): Reduction {
 
 function go(model: Model, screen: Screen): Reduction {
   return {
-    model: { ...model, stack: [...model.stack, model.screen], screen, pendingOptionId: undefined, status: undefined },
+    model: {
+      ...model,
+      stack: [...model.stack, model.screen],
+      screen,
+      pendingOptionId: undefined,
+      status: undefined,
+      optionFocus: 0,
+      pageIndex: 0,
+    },
     effects: [],
   };
 }
@@ -268,21 +329,48 @@ function go(model: Model, screen: Screen): Reduction {
 function pop(model: Model): Model {
   const stack = model.stack.slice();
   const screen = stack.pop() ?? (model.paired ? { name: "landing" as const } : { name: "pair" as const });
-  return { ...model, stack, screen, pendingOptionId: undefined };
+  return { ...model, stack, screen, pendingOptionId: undefined, optionFocus: 0, pageIndex: 0 };
 }
 
-function textPage(root: boolean, rebuildKey: string, text: string): PageModel {
-  return { root, rebuildKey, variant: "text", text, listItems: null, selectable: [] };
+function textPage(model: Model, root: boolean, rebuildKey: string, story: string, hint = ""): PageModel {
+  const inner = bodyInner(false);
+  const pages = composePages(story, hint, inner.width, inner.height);
+  const pageIndex = Math.min(model.pageIndex, pages.length - 1);
+  return {
+    root,
+    rebuildKey,
+    variant: "text",
+    text: pages[pageIndex] ?? "",
+    listItems: null,
+    selectable: [],
+    choices: null,
+    pageCount: pages.length,
+    pageIndex,
+  };
+}
+
+function menuPage(root: boolean, rebuildKey: string, text: string, items: string[], selectable: boolean[]): PageModel {
+  return {
+    root,
+    rebuildKey,
+    variant: "menu",
+    text,
+    listItems: items,
+    selectable,
+    choices: null,
+    pageCount: 1,
+    pageIndex: 0,
+  };
 }
 
 function listPage(
   root: boolean,
-  variant: "menu" | "gate",
+  variant: "menu",
   text: string,
   rows: { label: string; selectable: boolean; key: string }[],
 ): PageModel {
   const shown = rows.slice(0, LIST_MAX);
-  const labels = shown.map((row) => clampChars(row.label, LIST_ITEM_MAX));
+  const labels = shown.map((row) => clampChars(rowLabel(row.label), LIST_ITEM_MAX));
   return {
     root,
     rebuildKey: `${variant}:${shown.map((row) => row.key + row.label).join("|")}`,
@@ -290,6 +378,9 @@ function listPage(
     text,
     listItems: labels,
     selectable: shown.map((row) => row.selectable),
+    choices: null,
+    pageCount: 1,
+    pageIndex: 0,
   };
 }
 
@@ -312,7 +403,7 @@ function runEntries(snapshot: RunsSnapshot | null): { label: string; selectable:
   }
   return capRows(
     runs.map((run) => ({
-      label: `${run.phase} ${formatElapsed(run.elapsedMs, "coarse")} ${oneLine(run.name)}`,
+      label: `${shortPhase(run.phase)} ${formatElapsed(run.elapsedMs, "coarse")} ${oneLine(run.name)}`,
       selectable: true,
       key: `${run.id}:${run.phase}`,
     })),
@@ -329,18 +420,31 @@ function capRows(rows: { label: string; selectable: boolean; key: string }[]): {
 
 function gatePage(model: Model, root: boolean): PageModel {
   const gate = gateOf(model);
-  if (!gate) return textPage(root, "gate:missing", "That ask is gone.\n\nDouble-tap back.");
+  if (!gate) return textPage(model, root, "gate:missing", "That ask is gone.", "Double-tap back.");
   if (!gate.answerable) {
-    return textPage(root, `gate:${gate.id}:blocked`, blockedGateText(gate));
+    return textPage(model, root, `gate:${gate.id}:blocked`, blockedStory(gate), "Double-tap back.");
   }
-  const options = visibleOptions(gate.options);
+  const options = shownOptions(gate);
+  const focus = options.length === 0 ? 0 : Math.min(model.optionFocus, options.length - 1);
+  const inner = bodyInner(true);
+  const extra = visibleOptions(gate.options).length - options.length;
+  const pages = composePages(gateStory(gate, extra), (index, count) => choiceHint(model, index, count), inner.width, inner.height);
+  const pageIndex = Math.min(model.pageIndex, pages.length - 1);
+  const innerPx = choiceInnerWidth(options.length);
   return {
     root,
-    rebuildKey: `gate:${gate.id}:${options.map((option) => option.id).join(",")}`,
-    variant: "gate",
-    text: gateText(model, gate),
-    listItems: options.map((option) => clampChars(`${option.destructive ? "! " : ""}${oneLine(option.label)}`, LIST_ITEM_MAX)),
-    selectable: options.map(() => true),
+    rebuildKey: `choices:${gate.id}:${options.map((option) => option.id).join(",")}:${focus}`,
+    variant: "choices",
+    text: pages[pageIndex] ?? "",
+    listItems: null,
+    selectable: [],
+    choices: options.map((option, index) => ({
+      id: option.id,
+      label: chipLabel(optionText(option), index === focus, innerPx),
+      focused: index === focus,
+    })),
+    pageCount: pages.length,
+    pageIndex,
   };
 }
 
@@ -350,55 +454,58 @@ function landingText(model: Model): string {
   const gates = inbox?.orrery.ok ? String(inbox.waiting) : "down";
   const prs = inbox ? inbox.items.filter((item) => item.kind === "github").length : 0;
   const github = inbox?.github.ok ? String(prs) : "down";
-  return join(
-    "Orrery Vision",
-    `Needs you: ${waiting}`,
-    `Orrery ${gates}   GitHub ${github}`,
-    model.status ?? "Tap a row. Double-tap exits.",
-  );
+  return join(`Needs you: ${waiting}`, `Orrery ${gates}   GitHub ${github}`, model.status ?? "Tap a row. Double-tap exits.");
 }
 
 function inboxText(model: Model): string {
   const waiting = model.inbox?.orrery.ok ? String(model.inbox.waiting) : "--";
-  return join("Inbox", `${waiting} waiting`, model.status ?? "Tap to open. Double-tap back.");
+  return join(`Inbox  ${waiting} waiting`, model.status ?? "Tap open. Double-tap back.");
 }
 
 function runsText(model: Model): string {
   const count = model.runs?.runs.length ?? 0;
-  const line = model.runs?.ok === false ? "Orrery runs unavailable" : `${count} active`;
-  return join("Agent runs", line, model.status ?? "Tap for phase and time.");
+  const line = model.runs?.ok === false ? "unavailable" : `${count} active`;
+  return join(`Agent runs  ${line}`, model.status ?? "Tap for phase and time.");
 }
 
-function gateText(model: Model, gate: OrreryInboxItem): string {
-  const selected = visibleOptions(gate.options).find((option) => option.id === model.pendingOptionId);
-  const hint = model.status ?? (selected ? `Selected: ${oneLine(selected.label)}\nTap again to confirm.` : "Swipe to move. Tap to select.");
-  return join(`${tag(gate)}  ${oneLine(gate.runName)}`, clampChars(oneLine(gate.question), 140), hint);
+function choiceHint(model: Model, pageIndex: number, pageCount: number): string {
+  if (model.status) return model.status;
+  if (pageCount > 1 && pageIndex < pageCount - 1) return "Down for more.";
+  if (pageCount > 1) return "Down moves option. Up for text.";
+  return "Swipe moves option. Tap twice.";
 }
 
-function blockedGateText(gate: OrreryInboxItem): string {
+function gateStory(gate: OrreryInboxItem, extra: number): string {
   return join(
     `${tag(gate)}  ${oneLine(gate.runName)}`,
-    clampChars(oneLine(gate.question), 280),
-    gate.blockedReason ?? "Answer this on the computer.",
-    "Double-tap back.",
+    storyText(gate.question),
+    gate.agentLabel ? oneLine(gate.agentLabel) : "",
+    extra > 0 ? `${extra} more on the computer` : "",
   );
 }
 
-function prText(model: Model): string {
+function blockedStory(gate: OrreryInboxItem): string {
+  return join(
+    `${tag(gate)}  ${oneLine(gate.runName)}`,
+    storyText(gate.question),
+    gate.blockedReason ?? "Answer this on the computer.",
+  );
+}
+
+function prStory(model: Model): string {
   const pr = prOf(model);
-  if (!pr) return "That pull request is gone.\n\nDouble-tap back.";
+  if (!pr) return "That pull request is gone.";
   return join(
     `${pr.repo} #${pr.number}`,
-    clampChars(oneLine(pr.title), 180),
+    storyText(pr.title),
     `CI ${pr.ci}`,
     `Updated ${formatElapsed(ageMs(pr.updatedAt, model.now), "coarse")} ago`,
-    "Read only. Double-tap back.",
   );
 }
 
-function runText(model: Model): string {
+function runStory(model: Model): string {
   const run = runOf(model);
-  if (!run || !model.runs) return "That run is gone.\n\nDouble-tap back.";
+  if (!run || !model.runs) return "That run is gone.";
   const elapsed = run.elapsedMs + Math.max(0, model.now - Date.parse(model.runs.asOf));
   return join(
     oneLine(run.name),
@@ -406,27 +513,12 @@ function runText(model: Model): string {
     `Elapsed ${formatElapsed(elapsed, "fine")}`,
     run.waitingOn ? `Waiting on ${oneLine(run.waitingOn)}` : "Not waiting",
     run.agentId ? `Agent ${oneLine(run.agentId)}` : "",
-    "Double-tap back.",
   );
 }
 
-function pairText(model: Model): string {
+function pairStory(model: Model): string {
   const code = model.pairCode ?? "......";
-  return join(
-    "Pair Orrery Vision",
-    `Code ${code}`,
-    "On the computer, in this repo:",
-    `pnpm pair ${code}`,
-    model.status ?? "Double-tap exits.",
-  );
-}
-
-function bootingText(): string {
-  return join("Orrery Vision", "Connecting to the bridge.", "Double-tap exits.");
-}
-
-function messageText(screen: Extract<Screen, { name: "message" }>, root: boolean): string {
-  return join(screen.message, screen.retry ? "Tap to retry." : "", root ? "Double-tap exits." : "Double-tap back.");
+  return join("Pair Orrery Vision", `Code ${code}`, "On the computer, in this repo:", `pnpm pair ${code}`);
 }
 
 function orreryLabel(item: OrreryInboxItem): string {
@@ -435,7 +527,37 @@ function orreryLabel(item: OrreryInboxItem): string {
 
 function prLabel(item: Extract<InboxItem, { kind: "github" }>): string {
   const ci = item.ci === "passing" ? "pass" : item.ci === "failing" ? "fail" : item.ci === "pending" ? "pend" : "ci?";
-  return `PR ${ci} ${item.repo} #${item.number}`;
+  return `${ci} #${item.number} ${oneLine(item.title)}`;
+}
+
+function shortPhase(phase: string): string {
+  switch (phase) {
+    case "running":
+      return "run";
+    case "waiting":
+      return "wait";
+    case "blocked":
+      return "block";
+    case "held":
+      return "hold";
+    case "stale":
+      return "stale";
+    default:
+      return oneLine(phase);
+  }
+}
+
+function shownOptions(gate: OrreryInboxItem): GateOptionView[] {
+  return visibleOptions(gate.options).slice(0, MAX_CHOICES);
+}
+
+function optionText(option: GateOptionView): string {
+  const label = oneLine(option.label);
+  return option.destructive ? `! ${label}` : label;
+}
+
+function storyText(value: string): string {
+  return glassesText(value).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function tag(item: OrreryInboxItem): string {

@@ -1,7 +1,15 @@
-import type { PageModel } from "@orrery-vision/shared";
+import {
+  BODY_PAD,
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  menuHeaderHeight,
+  OPTION_BORDER,
+  OPTION_PAD,
+  OPTION_ROW,
+  type PageModel,
+} from "@orrery-vision/shared";
 
-export const CANVAS_WIDTH = 576;
-export const CANVAS_HEIGHT = 288;
+export { CANVAS_HEIGHT, CANVAS_WIDTH };
 
 export interface LayoutBox {
   kind: "text" | "list";
@@ -14,16 +22,15 @@ export interface LayoutBox {
   capture: boolean;
   content?: string;
   items?: string[];
+  borderWidth?: number;
+  padding?: number;
 }
-
-const HEADER: Record<PageModel["variant"], number> = {
-  menu: 120,
-  gate: 156,
-  text: CANVAS_HEIGHT,
-};
 
 /** Absolute containers for one page. Exactly one of them captures input. */
 export function layoutFor(page: PageModel): LayoutBox[] {
+  if (page.variant === "choices" && page.choices && page.choices.length > 0) {
+    return choiceLayout(page.choices, page.text);
+  }
   if (page.variant === "text" || !page.listItems) {
     return [
       {
@@ -36,10 +43,12 @@ export function layoutFor(page: PageModel): LayoutBox[] {
         height: CANVAS_HEIGHT,
         capture: true,
         content: page.text,
+        borderWidth: 0,
+        padding: BODY_PAD,
       },
     ];
   }
-  const headerHeight = HEADER[page.variant];
+  const headerHeight = menuHeaderHeight(page.text);
   return [
     {
       kind: "text",
@@ -51,6 +60,8 @@ export function layoutFor(page: PageModel): LayoutBox[] {
       height: headerHeight,
       capture: false,
       content: page.text,
+      borderWidth: 0,
+      padding: BODY_PAD,
     },
     {
       kind: "list",
@@ -62,6 +73,44 @@ export function layoutFor(page: PageModel): LayoutBox[] {
       height: CANVAS_HEIGHT - headerHeight,
       capture: true,
       items: page.listItems,
+      borderWidth: 1,
+      padding: BODY_PAD,
     },
   ];
+}
+
+function choiceLayout(choices: NonNullable<PageModel["choices"]>, text: string): LayoutBox[] {
+  const count = choices.length;
+  const slot = Math.floor(CANVAS_WIDTH / count);
+  const body: LayoutBox = {
+    kind: "text",
+    id: 1,
+    name: "body",
+    x: 0,
+    y: 0,
+    width: CANVAS_WIDTH,
+    height: CANVAS_HEIGHT - OPTION_ROW,
+    capture: true,
+    content: text,
+    borderWidth: 0,
+    padding: BODY_PAD,
+  };
+  const chips = choices.map((choice, index) => {
+    const x = index * slot;
+    const width = index === count - 1 ? CANVAS_WIDTH - x : slot;
+    return {
+      kind: "text" as const,
+      id: index + 2,
+      name: `opt${index}`,
+      x,
+      y: CANVAS_HEIGHT - OPTION_ROW,
+      width,
+      height: OPTION_ROW,
+      capture: false,
+      content: choice.label,
+      borderWidth: choice.focused ? OPTION_BORDER : 0,
+      padding: OPTION_PAD,
+    };
+  });
+  return [body, ...chips];
 }

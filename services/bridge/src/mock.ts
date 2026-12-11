@@ -7,7 +7,8 @@ export const mockInputs = (): NormalizedInput[] => [
     runId: "run-1",
     runName: "Fix the parser",
     inputKind: "permission",
-    question: "Allow the test command?",
+    question:
+      "Allow the test command to rewrite the parser fixtures? It would update the golden files under tests, install the local toolchain if it is missing, and rerun the suite that covers the glasses layout. The command stays on this machine. It does not publish a package, open a pull request, or grant a standing permission. Say no if the diff should be reviewed first. A second tap is required before anything runs. The glasses only send the option you confirm.",
     options: [
       { id: "allow", label: "Allow once" },
       { id: "deny", label: "Deny" },

@@ -29,7 +29,7 @@ That starts the bridge on `http://127.0.0.1:8787` and Vite on port 5173. In anot
 npx @evenrealities/evenhub-simulator@latest http://localhost:5173
 ```
 
-You should see **Needs you** with the mock gates and pull requests. Tap is a click in the simulator. Double-tap on the landing page asks the system to exit. Swipe moves the list highlight. Tap a gate, then tap the same option again to confirm. The mock removes the gate. **Agent runs** shows phase and elapsed time.
+You should see **Needs you** with the mock gates and pull requests. Tap is a click in the simulator. Double-tap on the landing page asks the system to exit. Swipe moves the list highlight. On a gate, the choices are one row at the bottom. Swipe moves that highlight, and a second tap confirms. Down turns the page when the question is longer than the body. The mock removes the gate after a confirm. **Agent runs** shows phase and elapsed time.
 
 `GET http://127.0.0.1:8787/health` reports `"orrery":"mock"` and `"github":"mock"` until you add tokens.
 

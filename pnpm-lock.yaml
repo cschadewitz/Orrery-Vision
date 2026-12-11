@@ -31,7 +31,11 @@ importers:
         specifier: ^6.4.1
         version: 6.4.6(@types/node@22.20.8)(tsx@4.23.15)
 
-  packages/shared: {}
+  packages/shared:
+    dependencies:
+      '@evenrealities/pretext':
+        specifier: 0.1.4
+        version: 0.1.4
 
   services/bridge:
     dependencies:
@@ -372,6 +376,9 @@ packages:
   '@evenrealities/even_hub_sdk@0.0.16':
     resolution: {integrity: sha512-8/qMR4W3vna6xAM5/dFDmKoTR98D7Vo3TDBrtS0JgdUSvBVyAnUXuhODI3H587fI2TfLbp4T+FNT3EdkB3+Big==}
     engines: {node: ^20.0.0 || >=22.0.0}
+
+  '@evenrealities/pretext@0.1.4':
+    resolution: {integrity: sha512-gSZk/uxIhZW3geOM5bP1IS0s1sg7cA7KLLpBDgH9T1+ZNHMIFTMcgQN1qw4+/Xi/rcxsDsWZ7UZndIS/s4fRcA==}
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
@@ -969,6 +976,8 @@ snapshots:
     optional: true
 
   '@evenrealities/even_hub_sdk@0.0.16': {}
+
+  '@evenrealities/pretext@0.1.4': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
