@@ -1,0 +1,219 @@
+import { describe, expect, it } from "vitest";
+import type { InboxSnapshot, OrreryInboxItem, RunsSnapshot } from "../src/protocol.js";
+import { bodyInner, pageFits } from "../src/pages.js";
+import { initialModel, pageFor, reduce, type Model } from "../src/view-model.js";
+
+const allow: OrreryInboxItem = {
+  kind: "orrery",
+  id: "req-allow",
+  runId: "run-1",
+  runName: "Fix parser",
+  inputKind: "permission",
+  question: "Allow the test command?",
+  options: [
+    { id: "allow", label: "Allow once" },
+    { id: "deny", label: "Deny" },
+    { id: "allow_always", label: "Allow always", destructive: true },
+  ],
+  freeText: false,
+  answerable: true,
+  waitingMs: 120_000,
+  agentLabel: "claude on local",
+  liveState: "pending",
+};
+
+const note: OrreryInboxItem = {
+  kind: "orrery",
+  id: "req-note",
+  runId: "run-2",
+  runName: "Write the log",
+  inputKind: "question",
+  question: "What should the commit say?",
+  options: [],
+  freeText: true,
+  answerable: false,
+  blockedReason: "This needs typed text. Answer it on the computer.",
+  waitingMs: 10_000,
+};
+
+const inbox: InboxSnapshot = {
+  asOf: "2026-12-11T04:00:00.000Z",
+  waiting: 2,
+  items: [
+    allow,
+    note,
+    {
+      kind: "github",
+      id: "cschadewitz/orrery-vision#7",
+      repo: "cschadewitz/orrery-vision",
+      number: 7,
+      title: "Show gates on the glasses",
+      url: "https://github.com/cschadewitz/orrery-vision/pull/7",
+      ci: "failing",
+      updatedAt: "2026-12-11T03:00:00.000Z",
+    },
+  ],
+  orrery: { ok: true },
+  github: { ok: true },
+};
+
+const runs: RunsSnapshot = {
+  asOf: "2026-12-11T04:00:00.000Z",
+  ok: true,
+  runs: [
+    { id: "run-1", name: "Fix parser", phase: "running", elapsedMs: 90_000, agentId: "claude" },
+    { id: "run-2", name: "Review diff", phase: "waiting", elapsedMs: 30_000, waitingOn: "human-input" },
+  ],
+};
+
+function withData(now = Date.parse("2026-12-11T04:00:30.000Z")): Model {
+  let model = initialModel(now);
+  model = reduce(model, { type: "paired" }).model;
+  model = reduce(model, { type: "inbox", snapshot: inbox }).model;
+  model = reduce(model, { type: "runs", snapshot: runs }).model;
+  return model;
+}
+
+describe("needs-you view model", () => {
+  it("counts Orrery waits on the landing page and lists pulls beside them", () => {
+    const model = withData();
+    const page = pageFor(model);
+    expect(page.root).toBe(true);
+    expect(page.text).toContain("Needs you: 2");
+    expect(page.text).toContain("GitHub 1");
+    expect(page.listItems).toEqual(["Inbox", "Agent runs"]);
+    expect(page.text).not.toContain("Needs you: 3");
+  });
+
+  it("opens a gate, arms a choice, and confirms only on the second tap", () => {
+    let model = withData();
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    const opened = pageFor(model);
+    expect(opened.variant).toBe("choices");
+    expect(opened.choices?.map((choice) => choice.label)).toEqual(["[Allow once]", "Deny"]);
+    expect(opened.choices?.map((choice) => choice.focused)).toEqual([true, false]);
+    expect(opened.text.toLowerCase()).not.toContain("always");
+
+    const armed = reduce(model, { type: "tap" });
+    expect(armed.effects).toEqual([]);
+    expect(armed.model.pendingOptionId).toBe("allow");
+    expect(pageFor(armed.model).text).toContain("Tap again to confirm.");
+
+    const moved = reduce(armed.model, { type: "scroll", direction: "down" });
+    expect(moved.effects).toEqual([]);
+    expect(moved.model.optionFocus).toBe(1);
+    expect(moved.model.pendingOptionId).toBeUndefined();
+    expect(pageFor(moved.model).choices?.map((choice) => choice.label)).toEqual(["Allow once", "[Deny]"]);
+
+    const rearmed = reduce(moved.model, { type: "tap" });
+    expect(rearmed.model.pendingOptionId).toBe("deny");
+    const confirmed = reduce(rearmed.model, { type: "tap" });
+    expect(confirmed.effects).toEqual([{ type: "answer", requestId: "req-allow", runId: "run-1", optionId: "deny" }]);
+    expect(confirmed.model.busy).toBe(true);
+    const ignored = reduce(confirmed.model, { type: "tap" });
+    expect(ignored.effects).toEqual([]);
+  });
+
+  it("pages a long question above the option row and only then moves the highlight", () => {
+    const long = { ...allow, question: `START ${"word ".repeat(180)}END` };
+    let model = withData();
+    model = reduce(model, { type: "inbox", snapshot: { ...inbox, items: [long, ...inbox.items.slice(1)] } }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    const first = pageFor(model);
+    const inner = bodyInner(true);
+    expect(first.pageCount).toBeGreaterThan(1);
+    expect(first.text).toContain("START");
+    expect(first.text).not.toContain("END");
+    expect(first.text).toContain("1/");
+    expect(pageFits(first.text, inner.width, inner.height)).toBe(true);
+    expect(first.choices).toHaveLength(2);
+
+    const next = reduce(model, { type: "scroll", direction: "down" });
+    expect(next.model.pageIndex).toBe(1);
+    expect(next.model.optionFocus).toBe(0);
+    let paged = model;
+    for (let step = 0; step < 8 && pageFor(paged).pageIndex < pageFor(paged).pageCount - 1; step++) {
+      paged = reduce(paged, { type: "scroll", direction: "down" }).model;
+    }
+    const last = pageFor(paged);
+    expect(last.pageIndex).toBe(last.pageCount - 1);
+    expect(last.text).toContain("END");
+    expect(pageFits(last.text, inner.width, inner.height)).toBe(true);
+    const moved = reduce(paged, { type: "scroll", direction: "down" });
+    expect(moved.model.optionFocus).toBe(1);
+  });
+
+  it("does not answer a free-text question", () => {
+    let model = withData();
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    const opened = reduce(model, { type: "listSelect", index: 1 });
+    expect(opened.model.screen).toEqual({ name: "gate", id: "req-note" });
+    const page = pageFor(opened.model);
+    expect(page.listItems).toBeNull();
+    expect(page.text).toContain("typed text");
+    expect(reduce(opened.model, { type: "tap" }).effects).toEqual([]);
+  });
+
+  it("exits from the root and goes back from a detail", () => {
+    let model = withData();
+    expect(reduce(model, { type: "doubleTap" }).effects).toEqual([{ type: "exit" }]);
+    model = reduce(model, { type: "listSelect", index: 1 }).model;
+    expect(model.screen).toEqual({ name: "runs" });
+    const back = reduce(model, { type: "doubleTap" });
+    expect(back.effects).toEqual([]);
+    expect(back.model.screen).toEqual({ name: "landing" });
+    expect(back.model.stack).toEqual([]);
+  });
+
+  it("shows phase and a ticking elapsed time for a run", () => {
+    let model = withData();
+    model = reduce(model, { type: "listSelect", index: 1 }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    const page = pageFor(model);
+    expect(page.text).toContain("Phase running");
+    expect(page.text).toContain("Elapsed 2m 0s");
+    const later = reduce(model, { type: "clock", now: model.now + 5_000 }).model;
+    expect(pageFor(later).text).toContain("Elapsed 2m 5s");
+    expect(pageFor(later).rebuildKey).toBe(page.rebuildKey);
+  });
+
+  it("leaves a gate that disappeared and refreshes when the glasses come forward", () => {
+    let model = withData();
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    const settled = reduce(model, {
+      type: "inbox",
+      snapshot: { ...inbox, waiting: 1, items: inbox.items.filter((item) => item.kind !== "orrery" || item.id !== "req-allow") },
+    });
+    expect(settled.model.screen).toEqual({ name: "inbox" });
+    expect(settled.model.status).toBe("Settled");
+    expect(reduce(withData(), { type: "foreground" }).effects).toEqual([{ type: "refresh" }]);
+  });
+
+  it("keeps the firmware list at 20 rows and says when more are waiting", () => {
+    const many = Array.from({ length: 21 }, (_, index) => ({ ...allow, id: `req-${index}`, question: `Question ${index}` }));
+    let model = withData();
+    model = reduce(model, { type: "inbox", snapshot: { ...inbox, waiting: 21, items: many } }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    const page = pageFor(model);
+    expect(page.listItems).toHaveLength(20);
+    expect(page.listItems?.at(-1)).toContain("more on the computer");
+    expect(page.selectable.at(-1)).toBe(false);
+    expect(reduce(model, { type: "listSelect", index: 19 }).effects).toEqual([]);
+  });
+
+  it("keeps a failed answer on the gate without a second confirmation already armed", () => {
+    let model = withData();
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    model = reduce(model, { type: "tap" }).model;
+    const confirmed = reduce(model, { type: "tap" });
+    const failed = reduce(confirmed.model, { type: "answerResult", ok: false, detail: "Daemon refused" });
+    expect(failed.model.screen).toEqual({ name: "gate", id: "req-allow" });
+    expect(failed.model.pendingOptionId).toBeUndefined();
+    expect(failed.model.status).toBe("Daemon refused");
+    expect(failed.model.busy).toBe(false);
+  });
+});

@@ -1,0 +1,16 @@
+{
+  "package_id": "com.cschadewitz.orreryvision",
+  "name": "Orrery Vision",
+  "version": "0.1.0",
+  "edition": "202601",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "network",
+      "desc": "Reads your Orrery inbox and open pull requests through your own bridge.",
+      "whitelist": ["http://127.0.0.1:8787", "http://localhost:8787"]
+    }
+  ],
+  "supported_languages": ["en"]
+}
