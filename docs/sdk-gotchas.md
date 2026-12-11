@@ -1,0 +1,44 @@
+# Even Hub SDK gotchas
+
+Checked against the Even Hub docs (display, device APIs, networking, background lifecycle, packaging) as published in November 2026, and against `@evenrealities/even_hub_sdk` 0.0.16. Behavior on a real G2 was not exercised in this repository's CI.
+
+## The page is not HTML
+
+The Plugin runs in a WebView on the phone. The glasses composite a 576 by 288 canvas from containers. This app draws one text container and, on lists, one list container. It does not try to render the DOM on the glasses.
+
+Limits that the layout tests pin:
+
+- At most 4 image containers and 8 other containers. This app uses at most 2.
+- Container names are at most 16 characters (`header`, `items`, `main`).
+- List rows are at most 20, and each label is clamped to 64 characters.
+- Exactly one container has `isEventCapture: 1`.
+
+## Updating text
+
+`textContainerUpgrade` is the flicker-free update. The painter uses it when the list structure is unchanged (the landing count, a confirm hint, a run's elapsed time). Changing the list means `rebuildPageContainer`, which the firmware requires. `createStartUpPageContainer` runs once.
+
+## Taps
+
+A single tap arrives with `eventType` omitted, because `CLICK_EVENT` is protobuf zero. `interpretHubEvent` defaults that zero only after it has seen a `sysEvent` or `listEvent`. Defaulting `event.sysEvent?.eventType` would treat unrelated events as taps.
+
+List swipes move the firmware highlight and do not emit one event per row. A tap on the focused row arrives as `listEvent`. A double tap, including on a list, arrives as `sysEvent`. On the root page (landing, pairing, or a failed boot) a double tap calls `shutDownPageContainer(1)`, which is the system exit dialog. Anywhere else, a double tap pops the screen.
+
+## Text, emoji, and the one font
+
+There is one firmware font, no font size, and no emoji. Strings are stripped of emoji and control characters before they are measured into a container. Long questions are truncated with `...`. A free-text Orrery question cannot be typed on the glasses, so the detail screen says to answer it on the computer.
+
+## Network
+
+`app.json` whitelists exact origins. Wildcards are not accepted, and the whitelist is not a CORS bypass. The bridge reflects the request `Origin` and answers `OPTIONS` with `Authorization` allowed. Add the bridge origin with `node tools/set-bridge-origin.mjs` before a device install, then pack again. `http://127.0.0.1:8787` is listed for the simulator, which runs on the same machine. The phone cannot use that address to reach your computer.
+
+## Background
+
+The WebView can drop sockets when the phone locks or the Even app backgrounds. The glasses session closes and reopens its bridge socket when it comes to the foreground (`FOREGROUND_ENTER_EVENT`) and on a long press, and it also re-reads the inbox over HTTP. Do not assume timers keep running while the phone is locked. QR sideload is not the same as a packaged build for that test.
+
+## Storage
+
+The bridge URL and session key are written with `setLocalStorage` and mirrored to `localStorage`. A different dev-server URL can make the WebView store look empty. `?bridge=` and `?key=` on the dev URL overwrite both.
+
+## Simulator versus glasses
+
+`evenhub-simulator` previews the Plugin only. List focus can differ from the glasses, and status events are not emitted. Pack with `evenhub pack` only after `vite build`. This repo does not upload a build.

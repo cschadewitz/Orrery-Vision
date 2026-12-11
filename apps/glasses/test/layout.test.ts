@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { initialModel, pageFor, reduce, type InboxSnapshot } from "@orrery-vision/shared";
+import { CANVAS_HEIGHT, CANVAS_WIDTH, layoutFor } from "../src/layout.js";
+
+const inbox: InboxSnapshot = {
+  asOf: "2026-12-11T04:00:00.000Z",
+  waiting: 1,
+  items: [
+    {
+      kind: "orrery",
+      id: "req",
+      runId: "run",
+      runName: "Fix parser",
+      inputKind: "permission",
+      question: "Allow npm test? 👍",
+      options: [
+        { id: "allow", label: "Allow once" },
+        { id: "allow_always", label: "Allow always" },
+      ],
+      freeText: false,
+      answerable: true,
+      waitingMs: 1000,
+    },
+  ],
+  orrery: { ok: true },
+  github: { ok: true },
+};
+
+describe("glasses layout", () => {
+  it("stays on the 576 by 288 canvas with one input capture", () => {
+    let model = initialModel(Date.parse(inbox.asOf));
+    model = reduce(model, { type: "paired" }).model;
+    model = reduce(model, { type: "inbox", snapshot: inbox }).model;
+    const pages = [pageFor(model)];
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    pages.push(pageFor(model));
+
+    for (const page of pages) {
+      const boxes = layoutFor(page);
+      expect(boxes.filter((box) => box.capture)).toHaveLength(1);
+      expect(boxes.length).toBeLessThanOrEqual(8);
+      for (const box of boxes) {
+        expect(box.name.length).toBeLessThanOrEqual(16);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(CANVAS_WIDTH);
+        expect(box.y + box.height).toBeLessThanOrEqual(CANVAS_HEIGHT);
+        for (const item of box.items ?? []) expect(Array.from(item).length).toBeLessThanOrEqual(64);
+      }
+    }
+
+    const gate = pages[1]!;
+    expect(gate.listItems).toEqual(["Allow once"]);
+    expect(gate.text).not.toContain("👍");
+    expect(gate.text.toLowerCase()).not.toContain("always");
+  });
+});
