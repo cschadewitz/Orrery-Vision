@@ -4,9 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Orrery Vision</title>
+    <style>
+      body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #0c0f0c; color: #d7f5d0; }
+      main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+      #status { color: #8fbc8f; }
+      h1 { font-size: 1.25rem; }
+      #mic-clips { list-style: none; padding: 0; }
+      #mic-clips li { margin: 0.75rem 0; padding-top: 0.75rem; border-top: 1px solid #244024; }
+      audio { width: 100%; margin-top: 0.35rem; }
+    </style>
   </head>
   <body>
-    <p id="status">Orrery Vision is drawing on the glasses.</p>
+    <main>
+      <p id="status">Orrery Vision is drawing on the glasses.</p>
+      <section id="mic-phone">
+        <h1>Microphone clips</h1>
+        <p id="mic-note">Connect to the bridge to play clips on this phone.</p>
+        <ul id="mic-clips"></ul>
+      </section>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

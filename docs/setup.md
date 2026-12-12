@@ -135,6 +135,21 @@ npx @evenrealities/evenhub-cli@latest pack apps/glasses/app.json apps/glasses/di
 
 The first upload is `evenhub create`, later ones are `evenhub upload`. Both need an Even developer login. This repo does not publish a build. After the whitelist changes, pack again. The phone enforces the whitelist inside the package, not the file you edited after install.
 
+## Testing microphones (AirPods vs glasses)
+
+The landing page has a **Mic test** row. `?page=mictest` on the Plugin URL opens that page once the bridge accepts the key.
+
+The glasses call `audioControl(true, AudioInputSource.Glasses)` or `AudioInputSource.Phone`. Both streams are 16 kHz 16-bit mono PCM. Tap starts a clip of about 8 seconds, swipe changes source, and double-tap goes back. The bridge stores each WAV at `POST /mic-test/clips` under `services/bridge/data/mic-tests/`, which is gitignored. `GET /mic-test/clips` lists them and `GET /mic-test/clips/<id>` downloads one. The phone WebView plays them with the same `BRIDGE_KEY` (or paired session) as the other routes.
+
+The SDK reports `audio.source` as `glasses` or `phone`, and `speakerRole` as `self`, `other`, or `unknown`. It does not name the iOS input device, so AirPods versus the built-in mic is something you hear:
+
+1. Connect AirPods to the iPhone. Record a **Phone** clip.
+2. Disconnect the AirPods. Record **Phone** again.
+3. Record a **Glasses** clip of the same phrase.
+4. Play the three files on the phone page under Microphone clips.
+
+If `audioControl` fails, or no PCM arrives within 3 seconds, the glasses show that error. Pack again after adding `g2-microphone` and `phone-microphone` so a device install actually grants them. The simulator has no mic. `http://127.0.0.1:5173/?page=mictest&mic=mock` plays a tone through the same path. A localhost dev session does that on its own when the host sends nothing. `?mic=live` disables the tone.
+
 ## 7. Checks
 
 ```sh

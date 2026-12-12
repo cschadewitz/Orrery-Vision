@@ -23,6 +23,8 @@ describe("page transitions", () => {
     expect(pageTransition("pr", "inbox")).toEqual({ phase: "close", slide: "right" });
     expect(pageTransition("run", "runs")).toEqual({ phase: "close", slide: "right" });
     expect(pageTransition("landing", "inbox")).toBeNull();
+    expect(pageTransition("landing", "mictest")).toBeNull();
+    expect(pageTransition("mictest", "landing")).toBeNull();
     expect(pageTransition("inbox", "inbox")).toBeNull();
   });
 });

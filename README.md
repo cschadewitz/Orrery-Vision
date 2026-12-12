@@ -79,11 +79,11 @@ Remove it when you are done: `Remove-NetFirewallRule -DisplayName "Orrery Vision
 | Gesture | Landing | Other screens |
 | --- | --- | --- |
 | Swipe | Move the list highlight | Move the list highlight |
-| Tap | Open Inbox or Agent runs | Open a row, or confirm the option already selected |
+| Tap | Open Inbox, Agent runs, or Mic test | Open a row, or confirm the option already selected |
 | Double tap | System exit dialog | Back |
 | Long press | Refresh | Refresh |
 
-A single tap is delivered with no `eventType`. The app treats a missing type as a click only when a system or list event is actually present.
+A single tap is delivered with no `eventType`. The app treats a missing type as a click only when a system or list event is actually present. On **Mic test**, swipe switches Glasses and Phone, tap starts or stops the clip, and double-tap goes back.
 
 ## Transitions
 
@@ -97,6 +97,21 @@ http://127.0.0.1:5173/?frames=6&frameMs=120
 ```
 
 `motion=0` (or `off`) disables the animation. `frames` is clamped to 1–12 and `frameMs` to 16–500. The same keys work next to `?bridge=`. A stored `localStorage` value `ov.motion=off` disables them when the query is silent. The defaults live in `packages/shared/src/motion.ts` (`DEFAULT_MOTION`). If a frame's text update takes longer than `frameMs`, the next intermediate frame is dropped instead of waiting in a queue.
+
+## Testing microphones (AirPods vs glasses)
+
+**Mic test** is the third row on the landing page. `?page=mictest` opens it after the bridge connects. The glasses show the source, whether a clip is recording, a text level meter, peak, RMS, frame count, and how many frames arrived as `audio.source` glasses or phone and as `speakerRole` self, other, or unknown.
+
+Tap records about 8 seconds (tap again to stop sooner). Each clip is a WAV posted to the bridge at `POST /mic-test/clips` and written under `services/bridge/data/mic-tests/` (gitignored). The phone page that hosts the Plugin lists those clips and plays them. The same bridge key as the rest of the API is required.
+
+The SDK names the source `glasses` or `phone`. It does not say whether iOS routed the phone mic through AirPods, the handset, or a headset. Compare the clips:
+
+1. Connect AirPods to the iPhone. Open Mic test, swipe to **Phone**, and record while you talk.
+2. Disconnect the AirPods and record **Phone** again.
+3. Swipe to **Glasses** and record the same phrase.
+4. Play the three clips on the phone page.
+
+`audioControl` needs `g2-microphone` and `phone-microphone` in `app.json`. A denied mic, or no frames for 3 seconds, shows an error on the glasses. The simulator has no microphone. On `localhost` it falls back to a tone, or open `http://127.0.0.1:5173/?page=mictest&mic=mock` to start that tone immediately. `?mic=live` keeps the real error instead.
 
 ## Environment
 

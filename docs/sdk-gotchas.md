@@ -27,6 +27,10 @@ List swipes move the firmware highlight and do not emit one event per row. A tap
 
 There is one firmware font, no font size, and no emoji. Strings are stripped of emoji and control characters before they are measured into a container. `@evenrealities/pretext` measures wrap and truncates choice labels to the chip width. A question that is taller than the body is split into pages. A free-text Orrery question cannot be typed on the glasses, so the detail screen says to answer it on the computer.
 
+## Microphone
+
+`bridge.audioControl(true, AudioInputSource.Glasses | AudioInputSource.Phone)` starts a 16 kHz 16-bit mono PCM stream. Frames arrive on `event.audioEvent` as `audioPcm`, with `source` (`glasses` or `phone`), `speakerRole` (`self`, `other`, or `unknown`), and `direction` (a glasses tag, or null for the phone). `app.json` must list `g2-microphone` and `phone-microphone`. Glasses capture requires `createStartUpPageContainer` to have succeeded first. The phone source is whichever input iOS has selected. The SDK does not name AirPods, the handset mic, or a single capsule in the glasses array. Per-mic capture and direction-of-arrival are not in this SDK. There is no audio output.
+
 ## Network
 
 `app.json` whitelists exact origins. Wildcards are not accepted, and the whitelist is not a CORS bypass. The bridge reflects the request `Origin` and answers `OPTIONS` with `Authorization` allowed. Add the bridge origin with `node tools/set-bridge-origin.mjs`, or let `pnpm dev:device` add the LAN origin, before a device install, then pack again. The Even app may enforce the whitelist from that package rather than from a later edit or from the Vite dev server. `http://127.0.0.1:8787` is listed for the simulator, which runs on the same machine. The phone cannot use that address to reach your computer.

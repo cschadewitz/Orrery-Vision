@@ -1,19 +1,27 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { encodeWav } from "@orrery-vision/shared";
 import WebSocket from "ws";
 import { BridgeAuth } from "../src/auth.js";
 import { FailingGithub, MockGithub, MockOrrery } from "../src/mock.js";
 import { startBridge, type BridgeHandle } from "../src/server.js";
 
 const handles: BridgeHandle[] = [];
+const dirs: string[] = [];
 
 afterEach(async () => {
   await Promise.all(handles.splice(0).map((handle) => handle.close()));
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 async function boot(options?: { github?: MockGithub | FailingGithub; key?: string | null }) {
   const orrery = new MockOrrery();
   const github = options?.github ?? new MockGithub();
   const key = options?.key === null ? undefined : (options?.key ?? "dev-bridge-key");
+  const micDir = mkdtempSync(join(tmpdir(), "orrery-mic-"));
+  dirs.push(micDir);
   const handle = await startBridge({
     host: "127.0.0.1",
     port: 0,
@@ -24,6 +32,7 @@ async function boot(options?: { github?: MockGithub | FailingGithub; key?: strin
     secrets: ["dev-bridge-key"],
     orreryMode: "mock",
     githubMode: "mock",
+    micDir,
   });
   handles.push(handle);
   return { handle, orrery };
@@ -173,5 +182,40 @@ describe("bridge http", () => {
     expect(response.status).toBe(204);
     expect(response.headers.get("access-control-allow-origin")).toBe("http://127.0.0.1:5173");
     expect(response.headers.get("access-control-allow-headers")).toContain("Authorization");
+  });
+
+  it("stores a mic clip and serves it back with the bridge key", async () => {
+    const { handle } = await boot();
+    const wav = Buffer.from(encodeWav(new Uint8Array([0, 0, 8, 0])));
+    const denied = await fetch(`${handle.url}/mic-test/clips?source=phone`, {
+      method: "POST",
+      headers: { "content-type": "audio/wav" },
+      body: wav,
+    });
+    expect(denied.status).toBe(401);
+
+    const saved = await readJson<{ ok: boolean; id: string; source: string; bytes: number }>(
+      await fetch(`${handle.url}/mic-test/clips?source=phone`, {
+        method: "POST",
+        headers: { ...authHeaders(), "content-type": "audio/wav" },
+        body: wav,
+      }),
+    );
+    expect(saved.ok).toBe(true);
+    expect(saved.source).toBe("phone");
+    expect(saved.bytes).toBe(wav.byteLength);
+    expect(saved.id).toMatch(/-phone-[a-f0-9]{6}\.wav$/);
+
+    const listed = await readJson<{ clips: { id: string }[] }>(
+      await fetch(`${handle.url}/mic-test/clips`, { headers: authHeaders() }),
+    );
+    expect(listed.clips.map((clip) => clip.id)).toContain(saved.id);
+
+    const downloaded = await fetch(`${handle.url}/mic-test/clips/${saved.id}`, { headers: authHeaders() });
+    expect(downloaded.headers.get("content-type")).toContain("audio/wav");
+    expect(Buffer.from(await downloaded.arrayBuffer())).toEqual(wav);
+
+    const missing = await fetch(`${handle.url}/mic-test/clips/not-a-clip`, { headers: authHeaders() });
+    expect(missing.status).toBe(404);
   });
 });

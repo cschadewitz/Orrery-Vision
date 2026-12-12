@@ -10,6 +10,14 @@
       "name": "network",
       "desc": "Reads your Orrery inbox and open pull requests through your own bridge.",
       "whitelist": ["http://127.0.0.1:8787", "http://localhost:8787"]
+    },
+    {
+      "name": "g2-microphone",
+      "desc": "Records a short clip from the glasses microphones so you can compare it with the phone."
+    },
+    {
+      "name": "phone-microphone",
+      "desc": "Records a short clip from the iPhone input, including AirPods when they are the phone route."
     }
   ],
   "supported_languages": ["en"]

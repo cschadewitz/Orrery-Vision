@@ -1,3 +1,4 @@
+import { initialMic, micHint, micStory, type MicTestState } from "./audio.js";
 import { interpretHubEvent, type Gesture, type HubEventLike } from "./events.js";
 import { visibleOptions } from "./options.js";
 import {
@@ -29,7 +30,8 @@ export type Screen =
   | { name: "pr"; id: string }
   | { name: "runs" }
   | { name: "run"; id: string }
-  | { name: "message"; message: string; retry: boolean };
+  | { name: "message"; message: string; retry: boolean }
+  | { name: "mictest" };
 
 export interface Model {
   paired: boolean;
@@ -46,6 +48,7 @@ export interface Model {
   busy: boolean;
   now: number;
   pairCode?: string;
+  mic: MicTestState;
 }
 
 export type Effect =
@@ -53,7 +56,10 @@ export type Effect =
   | { type: "refresh" }
   | { type: "startPair" }
   | { type: "retry" }
-  | { type: "answer"; requestId: string; runId: string; optionId: string };
+  | { type: "answer"; requestId: string; runId: string; optionId: string }
+  | { type: "micToggle" }
+  | { type: "micSwitch" }
+  | { type: "micStop" };
 
 export type ModelEvent =
   | Gesture
@@ -64,7 +70,9 @@ export type ModelEvent =
   | { type: "pairCode"; code: string }
   | { type: "answerResult"; ok: boolean; detail?: string }
   | { type: "clock"; now: number }
-  | { type: "connectionError"; message: string };
+  | { type: "connectionError"; message: string }
+  | { type: "openMicTest" }
+  | { type: "micUpdate"; mic: MicTestState };
 
 export interface Reduction {
   model: Model;
@@ -96,6 +104,7 @@ export function initialModel(now: number): Model {
     pageIndex: 0,
     busy: false,
     now,
+    mic: initialMic(),
   };
 }
 
@@ -103,7 +112,10 @@ export function reduce(model: Model, event: ModelEvent): Reduction {
   switch (event.type) {
     case "doubleTap":
       if (model.stack.length === 0) return { model, effects: [{ type: "exit" }] };
-      return { model: { ...pop(model), status: undefined }, effects: [] };
+      return {
+        model: { ...pop(model), status: undefined },
+        effects: model.screen.name === "mictest" ? [{ type: "micStop" }] : [],
+      };
     case "foreground":
       return model.paired ? { model, effects: [{ type: "refresh" }] } : { model, effects: [] };
     case "longPress":
@@ -111,6 +123,7 @@ export function reduce(model: Model, event: ModelEvent): Reduction {
       if (model.screen.name === "pair") return { model, effects: [{ type: "startPair" }] };
       return { model, effects: [] };
     case "tap":
+      if (model.screen.name === "mictest") return { model, effects: [{ type: "micToggle" }] };
       if (model.screen.name === "message" && model.screen.retry) {
         return {
           model: { ...model, screen: { name: "booting" }, status: undefined, busy: false },
@@ -119,6 +132,7 @@ export function reduce(model: Model, event: ModelEvent): Reduction {
       }
       return tapChoice(model);
     case "scroll":
+      if (model.screen.name === "mictest") return { model, effects: [{ type: "micSwitch" }] };
       return scroll(model, event.direction);
     case "listSelect":
       return select(model, event.index);
@@ -176,6 +190,11 @@ export function reduce(model: Model, event: ModelEvent): Reduction {
     }
     case "clock":
       return { model: { ...model, now: event.now }, effects: [] };
+    case "openMicTest":
+      if (!model.paired || model.screen.name === "mictest") return { model, effects: [] };
+      return go(model, { name: "mictest" });
+    case "micUpdate":
+      return { model: { ...model, mic: event.mic }, effects: [] };
     case "connectionError":
       if (!model.paired || model.screen.name === "booting") {
         return {
@@ -210,7 +229,7 @@ export function pageFor(model: Model): PageModel {
         join(model.screen.retry ? "Tap to retry." : "", root ? "Double-tap exits." : "Double-tap back."),
       );
     case "landing":
-      return menuPage(root, "landing", landingText(model), ["Inbox", "Agent runs"], [true, true]);
+      return menuPage(root, "landing", landingText(model), ["Inbox", "Agent runs", "Mic test"], [true, true, true]);
     case "inbox":
       return listPage(root, "menu", inboxText(model), inboxEntries(model.inbox));
     case "runs":
@@ -221,6 +240,8 @@ export function pageFor(model: Model): PageModel {
       return textPage(model, root, `pr:${model.screen.id}:${prOf(model)?.ci ?? ""}`, prStory(model), "Read only. Double-tap back.");
     case "run":
       return textPage(model, root, `run:${model.screen.id}:${runOf(model)?.phase ?? ""}`, runStory(model), "Double-tap back.");
+    case "mictest":
+      return textPage(model, root, "mictest", micStory(model.mic, model.now), micHint(model.mic));
     default:
       return textPage(model, root, "boot", "Orrery Vision\nConnecting to the bridge.", "Double-tap exits.");
   }
@@ -238,6 +259,7 @@ function select(model: Model, index: number): Reduction {
   if (model.screen.name === "landing") {
     if (index === 0) return go(model, { name: "inbox" });
     if (index === 1) return go(model, { name: "runs" });
+    if (index === 2) return go(model, { name: "mictest" });
     return { model, effects: [] };
   }
 

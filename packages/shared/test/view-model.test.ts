@@ -81,7 +81,7 @@ describe("needs-you view model", () => {
     expect(page.root).toBe(true);
     expect(page.text).toContain("Needs you: 2");
     expect(page.text).toContain("GitHub 1");
-    expect(page.listItems).toEqual(["Inbox", "Agent runs"]);
+    expect(page.listItems).toEqual(["Inbox", "Agent runs", "Mic test"]);
     expect(page.text).not.toContain("Needs you: 3");
   });
 
@@ -215,5 +215,25 @@ describe("needs-you view model", () => {
     expect(failed.model.pendingOptionId).toBeUndefined();
     expect(failed.model.status).toBe("Daemon refused");
     expect(failed.model.busy).toBe(false);
+  });
+
+  it("opens the mic test from the landing list without a slide", () => {
+    let model = withData();
+    const opened = reduce(model, { type: "listSelect", index: 2 });
+    expect(opened.model.screen).toEqual({ name: "mictest" });
+    expect(opened.model.stack).toEqual([{ name: "landing" }]);
+    const page = pageFor(opened.model);
+    expect(page.variant).toBe("text");
+    expect(page.rebuildKey).toBe("mictest");
+    expect(page.pageCount).toBe(1);
+    expect(page.text).toContain("Mic test  Glasses");
+    expect(page.text).toContain("Level");
+    expect(reduce(opened.model, { type: "tap" }).effects).toEqual([{ type: "micToggle" }]);
+    expect(reduce(opened.model, { type: "scroll", direction: "down" }).effects).toEqual([{ type: "micSwitch" }]);
+    const back = reduce(opened.model, { type: "doubleTap" });
+    expect(back.model.screen).toEqual({ name: "landing" });
+    expect(back.effects).toEqual([{ type: "micStop" }]);
+    const direct = reduce(model, { type: "openMicTest" });
+    expect(direct.model.screen).toEqual({ name: "mictest" });
   });
 });

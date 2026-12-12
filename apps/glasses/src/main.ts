@@ -1,4 +1,4 @@
-import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
+import { AudioInputSource, waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
 import {
   gestureEvent,
   initialModel,
@@ -16,6 +16,8 @@ import {
 import { CANVAS_HEIGHT, layoutFor, PANEL_BORDER, PANEL_PAD, panelInnerWidth, rightPanelLayout, type LayoutBox } from "./layout.js";
 import { createPainter } from "./render.js";
 import { playTransition } from "./transition.js";
+import { mountClipPanel } from "./clips.js";
+import { createMicController } from "./mic.js";
 import { bridgeUrlFromEnv, devBridgeKey, openSession, Unauthorized, type BridgeSession } from "./session.js";
 import { createStorage } from "./storage.js";
 
@@ -30,6 +32,8 @@ const painter = createPainter(hub);
 const motion = motionFromSearch(location.search, storedMotion());
 let model = initialModel(Date.now());
 let session: BridgeSession | undefined;
+let bridgeBase = "";
+let bridgeToken = "";
 let presenting = false;
 let skipMotion = false;
 let presentAgain = false;
@@ -39,12 +43,48 @@ let shownPage: PageModel = pageFor(model);
 /** List left in place under a right-hand detail panel. */
 let covered: PageModel | null = null;
 
+const clipList = document.querySelector("#mic-clips");
+const clipNote = document.querySelector("#mic-note");
+const clips =
+  clipList instanceof HTMLElement && clipNote instanceof HTMLElement
+    ? mountClipPanel(clipList, clipNote, () => (bridgeBase && bridgeToken ? { url: bridgeBase, token: bridgeToken } : null))
+    : undefined;
+
+const micQuery = new URLSearchParams(location.search).get("mic");
+const mic = createMicController({
+  now: () => Date.now(),
+  read: () => model.mic,
+  publish: (state) => dispatch({ type: "micUpdate", mic: state }),
+  simulatorFallback: import.meta.env.DEV && (location.hostname === "localhost" || location.hostname === "127.0.0.1") && micQuery !== "live",
+  forceMock: micQuery === "mock",
+  audioControl: (open, source) =>
+    hub.audioControl(open, open ? (source === "phone" ? AudioInputSource.Phone : AudioInputSource.Glasses) : undefined),
+  upload: async (wav, source) => {
+    if (!bridgeBase || !bridgeToken) throw new Error("Not connected to the bridge.");
+    const body = new ArrayBuffer(wav.byteLength);
+    new Uint8Array(body).set(wav);
+    const response = await fetch(`${bridgeBase}/mic-test/clips?source=${source}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${bridgeToken}`, "content-type": "audio/wav" },
+      body,
+    });
+    const payload = (await response.json()) as { id?: string; error?: string };
+    if (!response.ok || !payload.id) throw new Error(payload.error ?? `Save failed (${response.status})`);
+    void clips?.reload();
+    return { id: payload.id };
+  },
+});
+
 hub.onEvenHubEvent((event) => {
   const gesture = gestureEvent(event);
   if (gesture) dispatch(gesture);
+  if (event.audioEvent) {
+    mic.ingest({ pcm: event.audioEvent.audioPcm, source: event.audioEvent.source, role: event.audioEvent.speakerRole });
+  }
 });
 
 setInterval(() => dispatch({ type: "clock", now: Date.now() }), 1000);
+setInterval(() => void clips?.reload(), 5000);
 void boot();
 
 async function boot(): Promise<void> {
@@ -194,6 +234,18 @@ async function runEffect(effect: Effect): Promise<void> {
     await startPair();
     return;
   }
+  if (effect.type === "micToggle") {
+    void mic.toggle();
+    return;
+  }
+  if (effect.type === "micSwitch") {
+    mic.switchSource();
+    return;
+  }
+  if (effect.type === "micStop") {
+    void mic.stop();
+    return;
+  }
   if (effect.type === "answer") {
     if (!session) {
       dispatch({ type: "answerResult", ok: false, detail: "Not connected" });
@@ -241,9 +293,13 @@ async function connect(url: string, key: string): Promise<void> {
     },
   );
   try {
+    bridgeBase = url.replace(/\/$/, "");
+    bridgeToken = key;
     const inbox = await session.inbox();
     dispatch({ type: "paired" });
+    if (new URLSearchParams(location.search).get("page") === "mictest") dispatch({ type: "openMicTest" });
     dispatch({ type: "inbox", snapshot: inbox });
+    void clips?.reload();
     const runs = await session.runs();
     dispatch({ type: "runs", snapshot: runs });
     await storage.set(URL_KEY, url);

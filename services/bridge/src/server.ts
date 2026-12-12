@@ -4,6 +4,7 @@ import { isAlwaysOption, type AnswerRequest, type AnswerResponse, type InboxSnap
 import { WebSocket, WebSocketServer } from "ws";
 import { isLoopbackAddress, type BridgeAuth } from "./auth.js";
 import type { GithubClient } from "./github.js";
+import { createMicStore, defaultMicDir, type MicStore } from "./mic-store.js";
 import { answerableInput, redact, type AnswerCommand, type OrreryClient } from "./orrery.js";
 import { toInbox, toRuns } from "./project.js";
 
@@ -17,6 +18,9 @@ export interface BridgeOptions {
   secrets?: string[];
   orreryMode?: "mock" | "live";
   githubMode?: "mock" | "live";
+  /** WAV clips from the glasses mic test. Defaults to services/bridge/data/mic-tests. */
+  micDir?: string;
+  micStore?: MicStore;
 }
 
 export interface BridgeHandle {
@@ -29,6 +33,7 @@ export interface BridgeHandle {
 
 export async function startBridge(options: BridgeOptions): Promise<BridgeHandle> {
   const secrets = options.secrets ?? [];
+  const clips = options.micStore ?? createMicStore(options.micDir ?? defaultMicDir());
   const clients = new Set<WebSocket>();
   let inbox: InboxSnapshot | undefined;
   let runs: RunsSnapshot | undefined;
@@ -229,6 +234,29 @@ export async function startBridge(options: BridgeOptions): Promise<BridgeHandle>
       return send(req, res, 200, response);
     }
 
+    if (req.method === "GET" && path === "/mic-test/clips") {
+      return send(req, res, 200, { clips: await clips.list() });
+    }
+
+    if (req.method === "POST" && path === "/mic-test/clips") {
+      const source = url.searchParams.get("source");
+      if (source !== "glasses" && source !== "phone") {
+        return send(req, res, 400, { ok: false, error: "source must be glasses or phone" });
+      }
+      const wav = await readRaw(req, 1_000_000);
+      if (wav === "too-large") return send(req, res, 413, { ok: false, error: "clip too large" });
+      if (wav.byteLength < 44) return send(req, res, 400, { ok: false, error: "clip is empty" });
+      const saved = await clips.save(source, wav, new Date());
+      return send(req, res, 200, { ok: true, ...saved });
+    }
+
+    if (req.method === "GET" && path.startsWith("/mic-test/clips/")) {
+      const id = decodeURIComponent(path.slice("/mic-test/clips/".length));
+      const wav = await clips.read(id);
+      if (!wav) return send(req, res, 404, { ok: false, error: "unknown clip" });
+      return sendWav(req, res, wav, id);
+    }
+
     send(req, res, 404, { ok: false, error: "not found" });
   }
 
@@ -279,6 +307,17 @@ function cors(req: IncomingMessage, res: ServerResponse): void {
   res.setHeader("access-control-max-age", "86400");
 }
 
+function sendWav(req: IncomingMessage, res: ServerResponse, wav: Buffer, id: string): void {
+  cors(req, res);
+  res.writeHead(200, {
+    "content-type": "audio/wav",
+    "content-length": wav.byteLength,
+    "content-disposition": `inline; filename="${id}"`,
+    "cache-control": "no-store",
+  });
+  res.end(wav);
+}
+
 function send(req: IncomingMessage, res: ServerResponse, status: number, body: unknown): void {
   cors(req, res);
   const payload = JSON.stringify(body);
@@ -300,20 +339,31 @@ async function jsonBody(req: IncomingMessage): Promise<unknown> {
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
+  return readRaw(req, 32_768).then((body) => {
+    if (body === "too-large") throw new Error("body too large");
+    return body.toString("utf8");
+  });
+}
+
+function readRaw(req: IncomingMessage, limit: number): Promise<Buffer | "too-large"> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
+    let oversized = false;
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > 32_768) {
-        reject(new Error("body too large"));
+      if (size > limit) {
+        oversized = true;
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
+    req.on("end", () => resolve(oversized ? "too-large" : Buffer.concat(chunks)));
+    req.on("error", (error) => {
+      if (oversized) resolve("too-large");
+      else reject(error);
+    });
   });
 }
 
