@@ -14,4 +14,7 @@ export * from "./ui/draw.js";
 export * from "./ui/data.js";
 export * from "./ui/home.js";
 export * from "./ui/gate.js";
+export { ORRERY_LABELS } from "./ui/places.js";
 export * from "./ui/shell.js";
+export * from "./keypad.js";
+export * from "./voice.js";

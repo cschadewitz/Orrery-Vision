@@ -28,7 +28,15 @@ The glasses still must not offer it:
 - The bridge builds the Orrery call itself. It sends `optionId`, `requestId`, `runId`, `resume: false`, and, for a live permission, the `live` target copied from a fresh `inputs.list`. The glasses cannot supply that target.
 - A one-time answer is then followed by `runs.resume` so the run continues. Resume is best-effort and does not grant a standing rule.
 
-A second tap confirms the highlighted option, including a destructive one. Destructive is only a label prefix (`!`). It is still a one-time answer.
+A second tap confirms the highlighted option, including a destructive one. The rules are in `packages/shared/src/ui/confirm.ts`:
+
+- The second tap has to arrive within 8 seconds, on the same device when the glasses name one, and after the confirm hint has been on the display for 0.4 seconds.
+- Taps within 1.5 seconds of a swipe are ignored, because a swipe can arrive as a tap.
+- Moving the highlight, turning the page, opening the glasses' menu, returning to the app, or a change to the ask disarms the choice.
+- A confirmed answer is held for 1.3 seconds before it is sent, and any of those drops it. If the phone froze during that time, it is dropped too.
+- Voice, menu entries and shortcuts never count as a tap.
+
+ Destructive is only a label prefix (`!`). It is still a one-time answer.
 
 ## Pairing
 

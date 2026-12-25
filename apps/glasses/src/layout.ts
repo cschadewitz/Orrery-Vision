@@ -6,13 +6,16 @@ import {
   OPTION_BORDER,
   OPTION_PAD,
   OPTION_ROW,
+  type GrayImage,
+  type Level,
+  type Page,
   type PageModel,
 } from "@orrery-vision/shared";
 
 export { CANVAS_HEIGHT, CANVAS_WIDTH };
 
 export interface LayoutBox {
-  kind: "text" | "list";
+  kind: "text" | "list" | "image";
   id: number;
   name: string;
   x: number;
@@ -23,7 +26,32 @@ export interface LayoutBox {
   content?: string;
   items?: string[];
   borderWidth?: number;
+  radius?: number;
   padding?: number;
+  /** Text brightness. Left out, the glasses use the brightest. */
+  level?: Level;
+  image?: GrayImage;
+}
+
+/** Containers for a page drawn by the switchable screens. */
+export function pageLayout(page: Page): LayoutBox[] {
+  return page.boxes.map((box, index) => ({
+    kind: box.kind,
+    id: index + 1,
+    name: box.name,
+    x: box.x,
+    y: box.y,
+    width: box.w,
+    height: box.h,
+    capture: Boolean(box.capture),
+    content: box.kind === "text" ? (box.text ?? "") : undefined,
+    items: box.items,
+    borderWidth: box.border ?? 0,
+    radius: box.radius,
+    padding: box.pad ?? 0,
+    level: box.level,
+    image: box.image,
+  }));
 }
 
 /** Width of the read-only detail column. The list keeps the strip to its left. */

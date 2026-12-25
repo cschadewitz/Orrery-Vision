@@ -92,6 +92,7 @@ async function sendJson<T>(base: string, token: string, path: string, body: unkn
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(20_000),
   });
   if (response.status === 401) throw new Unauthorized();
   const payload = (await response.json()) as T;

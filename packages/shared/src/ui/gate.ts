@@ -2,7 +2,7 @@ import { visibleOptions } from "../options.js";
 import { LINE_HEIGHT, paginate } from "../pages.js";
 import type { GateOptionView, OrreryInboxItem } from "../protocol.js";
 import { oneLine } from "../text.js";
-import { SEND_TIMER, TIMING, confirmMove, confirmSelect, disarm, expire, isArmed, newConfirm, release, type Confirm } from "./confirm.js";
+import { SEND_TIMER, TIMING, confirmMove, confirmSelect, confirmTurn, disarm, expire, isArmed, newConfirm, release, type Confirm } from "./confirm.js";
 import { askAge, sourceLine, tagOf } from "./data.js";
 import { clip, hint, INNER, MARK, optionRow, page, text } from "./draw.js";
 import type { Box, Step, Surface, World } from "./screen.js";
@@ -70,14 +70,14 @@ export function createGate(skin: GateSkin): Surface<GateState> {
       }
       if (action.do === "pause" || action.do === "talk") return { state: { ...state, confirm: disarm(confirm) } };
       if (!item) return { state };
-      if (action.do === "timer") return action.token === SEND_TIMER ? send(state, item, world) : { state };
+      if (action.do === "timer") return action.token === SEND_TIMER ? send(state, item, world, input.at) : { state };
       if (action.do !== "move" && action.do !== "select") return { state };
       if (confirm.sending || confirm.held) return { state };
 
       const last = pagesOf(item).length - 1;
       const at = Math.min(state.page, last);
       const turn = (to: number): Step<GateState> => ({
-        state: { ...state, page: to, confirm: { ...disarm(confirm), movedAt: input.at } },
+        state: { ...state, page: to, confirm: confirmTurn(confirm, input.at) },
       });
       if (action.do === "move") {
         if (action.dir === "down" && at < last) return turn(at + 1);
@@ -147,10 +147,10 @@ export function createGate(skin: GateSkin): Surface<GateState> {
     },
   };
 
-  function send(state: GateState, item: OrreryInboxItem, world: World): Step<GateState> {
+  function send(state: GateState, item: OrreryInboxItem, world: World, at: number): Step<GateState> {
     if (!world.online && state.confirm.held) return { state: { ...state, confirm: disarm(state.confirm, "Not connected. Nothing was sent.") } };
-    const next = release(state.confirm);
-    if (!next.send) return { state };
+    const next = release(state.confirm, at);
+    if (!next.send) return { state: { ...state, confirm: next.state } };
     return {
       state: { ...state, confirm: next.state },
       effects: [{ type: "answer", requestId: item.id, runId: item.runId, optionId: next.send }],

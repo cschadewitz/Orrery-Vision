@@ -88,7 +88,7 @@ function low(view: GateView): Box[] {
   const body = view.armed ? clip(view.confirmText, INNER, 2) : view.question;
   const answer = view.blocked && view.ready ? clip(view.blocked, INNER, 1) : answerLine(view);
   return [
-    text("tag", 118, fit(view.tag, INNER), { h: LINE_HEIGHT + 2, level: 2 }),
+    text("tag", 116, fit(view.tag, INNER), { h: LINE_HEIGHT + 2, level: 2 }),
     text("question", 146, body, { h: 2 * LINE_HEIGHT + 2 }),
     text("options", 214, answer, { h: LINE_HEIGHT + 2 }),
     hint(view.hint),

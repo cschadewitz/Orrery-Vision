@@ -18,7 +18,7 @@ export async function playTransition(options: {
   covered: PageModel | null;
   settings: MotionSettings;
   skipped: () => boolean;
-  paint: (boxes: LayoutBox[], key: string) => Promise<void>;
+  paint: (boxes: LayoutBox[]) => Promise<void>;
 }): Promise<void> {
   const forward = options.phase === "open";
   if (options.slide === "right") {
@@ -27,12 +27,11 @@ export async function playTransition(options: {
     const detail = forward ? options.to : options.from;
     const budget = textLineBudget(CANVAS_HEIGHT, PANEL_PAD, PANEL_BORDER);
     const frames = directed(sweepFrames(detail.text, panelInnerWidth(), options.settings.frames, budget), forward);
-    const key = `right:${detail.rebuildKey}:${list.rebuildKey}`;
     await runMotion({
       frames,
       frameMs: options.settings.frameMs,
       skipped: options.skipped,
-      paint: (frame) => options.paint(rightPanelLayout(list, frame), key),
+      paint: (frame) => options.paint(rightPanelLayout(list, frame)),
     });
     return;
   }
@@ -47,7 +46,7 @@ export async function playTransition(options: {
     frames,
     frameMs: options.settings.frameMs,
     skipped: options.skipped,
-    paint: (frame) => options.paint(withText(base, rising.name, frame), detail.rebuildKey),
+    paint: (frame) => options.paint(withText(base, rising.name, frame)),
   });
 }
 

@@ -69,8 +69,9 @@ export function header(title: string, status: string, world?: World): Box[] {
   ];
 }
 
+/** One line, cut to fit. Runs of spaces stay, because they set the parts of a line apart. */
 export function fit(value: string, px: number): string {
-  return pxTruncate(oneLine(value), px);
+  return pxTruncate(glassesText(value).replace(/[\t\n]+/g, " ").trimEnd(), px);
 }
 
 /** Wrapped text cut to `lines`, ending in "..." when it was cut. */
