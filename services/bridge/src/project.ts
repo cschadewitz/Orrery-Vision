@@ -51,6 +51,7 @@ export function toRuns(runs: NormalizedRun[], error: string | undefined, asOf: s
       elapsedMs: run.elapsedMs,
       waitingOn: run.waitingOn,
       agentId: run.agentId,
+      ...(run.steps ? { steps: run.steps } : {}),
     })),
   };
 }
