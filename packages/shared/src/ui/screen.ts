@@ -87,6 +87,7 @@ export type UiEffect =
   | { type: "moot"; command: MootCommand }
   | { type: "refresh" }
   | { type: "exit" }
+  | { type: "micTest" }
   | { type: "styles"; styles: Styles }
   /** Comes back to the same screen as a `timer` action, unless the person has left it. */
   | { type: "timer"; token: string; ms: number };

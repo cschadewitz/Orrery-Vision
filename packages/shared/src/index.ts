@@ -11,3 +11,7 @@ export * from "./moot.js";
 export * from "./ui/screen.js";
 export * from "./ui/confirm.js";
 export * from "./ui/draw.js";
+export * from "./ui/data.js";
+export * from "./ui/home.js";
+export * from "./ui/gate.js";
+export * from "./ui/shell.js";
