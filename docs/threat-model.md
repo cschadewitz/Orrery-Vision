@@ -28,7 +28,7 @@ The glasses still must not offer it:
 - The bridge builds the Orrery call itself. It sends `optionId`, `requestId`, `runId`, `resume: false`, and, for a live permission, the `live` target copied from a fresh `inputs.list`. The glasses cannot supply that target.
 - A one-time answer is then followed by `runs.resume` so the run continues. Resume is best-effort and does not grant a standing rule.
 
-A second tap confirms the highlighted option, including a destructive one. Destructive is only a label prefix (`!`). It is still a one-time answer.
+A second tap confirms the highlighted option, including a destructive one. It has to arrive within 8 seconds of the first. After that, or when the app returns to the front, the choice is no longer armed and the next tap only arms it again. Destructive is only a label prefix (`!`). It is still a one-time answer.
 
 ## Pairing
 

@@ -16,7 +16,8 @@ export interface HubEventLike {
 }
 
 export type Gesture =
-  | { type: "tap" }
+  /** `at` is when the tap arrived, which can be well before it is handled. */
+  | { type: "tap"; at?: number }
   | { type: "doubleTap" }
   | { type: "longPress" }
   | { type: "foreground" }

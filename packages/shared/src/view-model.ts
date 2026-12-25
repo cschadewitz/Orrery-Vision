@@ -14,6 +14,8 @@ import { clampChars, formatElapsed, glassesText, oneLine } from "./text.js";
 
 export const LIST_ITEM_MAX = 64;
 export const LIST_MAX = 20;
+/** An armed gate choice is dropped after this long, so a later stray tap cannot send it. */
+export const ARM_EXPIRES_MS = 8000;
 
 export interface ChoiceChip {
   id: string;
@@ -40,6 +42,8 @@ export interface Model {
   inbox: InboxSnapshot | null;
   runs: RunsSnapshot | null;
   pendingOptionId?: string;
+  /** When `pendingOptionId` was armed. */
+  armedAt?: number;
   /** Highlighted choice on a gate. Swipe moves this. It is not a firmware list index. */
   optionFocus: number;
   /** Body page when the story is taller than the text container. */
@@ -116,8 +120,10 @@ export function reduce(model: Model, event: ModelEvent): Reduction {
         model: { ...pop(model), status: undefined },
         effects: model.screen.name === "mictest" ? [{ type: "micStop" }] : [],
       };
-    case "foreground":
-      return model.paired ? { model, effects: [{ type: "refresh" }] } : { model, effects: [] };
+    case "foreground": {
+      const next = model.busy || !model.pendingOptionId ? model : disarm(model);
+      return { model: next, effects: model.paired ? [{ type: "refresh" }] : [] };
+    }
     case "longPress":
       if (model.paired) return { model, effects: [{ type: "refresh" }] };
       if (model.screen.name === "pair") return { model, effects: [{ type: "startPair" }] };
@@ -130,7 +136,7 @@ export function reduce(model: Model, event: ModelEvent): Reduction {
           effects: [{ type: "retry" }],
         };
       }
-      return tapChoice(model);
+      return tapChoice(model, event.at ?? model.now);
     case "scroll":
       if (model.screen.name === "mictest") return { model, effects: [{ type: "micSwitch" }] };
       return scroll(model, event.direction);
@@ -189,7 +195,7 @@ export function reduce(model: Model, event: ModelEvent): Reduction {
       };
     }
     case "clock":
-      return { model: { ...model, now: event.now }, effects: [] };
+      return { model: expireArmed({ ...model, now: event.now }), effects: [] };
     case "openMicTest":
       if (!model.paired || model.screen.name === "mictest") return { model, effects: [] };
       return go(model, { name: "mictest" });
@@ -247,8 +253,9 @@ export function pageFor(model: Model): PageModel {
   }
 }
 
-export function gestureEvent(event: HubEventLike): ModelEvent | null {
-  return interpretHubEvent(event);
+export function gestureEvent(event: HubEventLike, at: number): ModelEvent | null {
+  const gesture = interpretHubEvent(event);
+  return gesture?.type === "tap" ? { ...gesture, at } : gesture;
 }
 
 function select(model: Model, index: number): Reduction {
@@ -279,21 +286,37 @@ function select(model: Model, index: number): Reduction {
   return { model, effects: [] };
 }
 
-function tapChoice(model: Model): Reduction {
+/** Timers can freeze while the phone is locked, so the tap's own time decides, not the last clock tick. */
+function armExpired(model: Model, at: number): boolean {
+  if (model.armedAt === undefined) return true;
+  const age = at - model.armedAt;
+  return age < 0 || age >= ARM_EXPIRES_MS;
+}
+
+function disarm(model: Model, status?: string): Model {
+  return { ...model, pendingOptionId: undefined, armedAt: undefined, status };
+}
+
+function expireArmed(model: Model): Model {
+  if (model.busy || !model.pendingOptionId || !armExpired(model, model.now)) return model;
+  return disarm(model, "Timed out. Tap to pick again.");
+}
+
+function tapChoice(model: Model, at: number): Reduction {
   if (model.busy || model.screen.name !== "gate") return { model, effects: [] };
   const gate = gateOf(model);
   if (!gate || !gate.answerable) return { model, effects: [] };
   const options = shownOptions(gate);
   const option = options[Math.min(model.optionFocus, Math.max(0, options.length - 1))];
   if (!option) return { model, effects: [] };
-  if (model.pendingOptionId === option.id) {
+  if (model.pendingOptionId === option.id && !armExpired(model, at)) {
     return {
       model: { ...model, busy: true, status: "Sending" },
       effects: [{ type: "answer", requestId: gate.id, runId: gate.runId, optionId: option.id }],
     };
   }
   const status = option.destructive ? "Destructive. Tap again." : "Tap again to confirm.";
-  return { model: { ...model, pendingOptionId: option.id, status }, effects: [] };
+  return { model: { ...model, pendingOptionId: option.id, armedAt: at, status }, effects: [] };
 }
 
 function scroll(model: Model, direction: "up" | "down"): Reduction {

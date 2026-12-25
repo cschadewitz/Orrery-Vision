@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InboxSnapshot, OrreryInboxItem, RunsSnapshot } from "../src/protocol.js";
 import { bodyInner, pageFits } from "../src/pages.js";
-import { initialModel, pageFor, reduce, type Model } from "../src/view-model.js";
+import { ARM_EXPIRES_MS, gestureEvent, initialModel, pageFor, reduce, type Model } from "../src/view-model.js";
 
 const allow: OrreryInboxItem = {
   kind: "orrery",
@@ -113,6 +113,61 @@ describe("needs-you view model", () => {
     expect(confirmed.model.busy).toBe(true);
     const ignored = reduce(confirmed.model, { type: "tap" });
     expect(ignored.effects).toEqual([]);
+  });
+
+  function openGate(): Model {
+    let model = withData();
+    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    return reduce(model, { type: "listSelect", index: 0 }).model;
+  }
+
+  it("does not send an armed choice once it has expired, even if the clock was frozen", () => {
+    const model = openGate();
+    const start = model.now;
+    const armed = reduce(model, { type: "tap", at: start }).model;
+
+    const inTime = reduce(armed, { type: "tap", at: start + ARM_EXPIRES_MS - 1 });
+    expect(inTime.effects).toHaveLength(1);
+
+    const late = reduce(armed, { type: "tap", at: start + ARM_EXPIRES_MS });
+    expect(late.effects).toEqual([]);
+    expect(late.model.pendingOptionId).toBe("allow");
+    expect(reduce(late.model, { type: "tap", at: start + ARM_EXPIRES_MS + 1000 }).effects).toHaveLength(1);
+
+    const clockWentBack = reduce(armed, { type: "tap", at: start - 60_000 });
+    expect(clockWentBack.effects).toEqual([]);
+  });
+
+  it("takes the confirm hint away when an armed choice expires", () => {
+    const model = openGate();
+    const armed = reduce(model, { type: "tap", at: model.now }).model;
+    const waiting = reduce(armed, { type: "clock", now: model.now + ARM_EXPIRES_MS - 1 }).model;
+    expect(waiting.pendingOptionId).toBe("allow");
+    const expired = reduce(waiting, { type: "clock", now: model.now + ARM_EXPIRES_MS }).model;
+    expect(expired.pendingOptionId).toBeUndefined();
+    expect(pageFor(expired).text).toContain("Timed out. Tap to pick again.");
+    expect(pageFor(expired).text).not.toContain("confirm");
+  });
+
+  it("does not time out an answer that is already being sent", () => {
+    const model = openGate();
+    const armed = reduce(model, { type: "tap", at: model.now }).model;
+    const sending = reduce(armed, { type: "tap", at: model.now + 1000 }).model;
+    const later = reduce(sending, { type: "clock", now: model.now + 60_000 }).model;
+    expect(later.busy).toBe(true);
+    expect(later.status).toBe("Sending");
+  });
+
+  it("disarms when the app comes back to the front", () => {
+    const model = openGate();
+    const armed = reduce(model, { type: "tap", at: model.now }).model;
+    const back = reduce(armed, { type: "foreground" });
+    expect(back.model.pendingOptionId).toBeUndefined();
+    expect(back.effects).toEqual([{ type: "refresh" }]);
+  });
+
+  it("stamps a tap with the time it arrived", () => {
+    expect(gestureEvent({ sysEvent: {} }, 42)).toEqual({ type: "tap", at: 42 });
   });
 
   it("pages a long question above the option row and only then moves the highlight", () => {

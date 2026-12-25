@@ -76,7 +76,7 @@ const mic = createMicController({
 });
 
 hub.onEvenHubEvent((event) => {
-  const gesture = gestureEvent(event);
+  const gesture = gestureEvent(event, Date.now());
   if (gesture) dispatch(gesture);
   if (event.audioEvent) {
     mic.ingest({ pcm: event.audioEvent.audioPcm, source: event.audioEvent.source, role: event.audioEvent.speakerRole });
