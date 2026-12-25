@@ -73,6 +73,18 @@ The intended comparison on Casey's iPhone:
 
 The simulator has no microphone. On localhost it falls back to a tone unless `?mic=live` is set. That comparison on a real iPhone with AirPods and the G2 mics is still pending. See [roadmap.md](roadmap.md).
 
+## Switchable screens
+
+Casey asked for every Orrery and Moot direction to be built, so they can be compared on the glasses instead of on paper. A direction is one object: a home, and a gate screen when it draws its own. Everything else is shared, so the directions differ only in what is being compared.
+
+- **Shell** (`packages/shared/src/ui/shell.ts`). A pure stack of screens. It passes inputs to the top one, keeps the receipt after an answer, and ignores taps made before a screen was drawn. The Classic model still owns the data, pairing and the mic test.
+- **One gate** (`ui/gate.ts`). Each direction only draws it. Reading the whole question, choosing, arming, confirming and failing are the same code everywhere. The arrow never starts on a destructive choice.
+- **One order.** Permission asks come first because an agent is stopped, then the longest wait. A new ask never moves the arrow off the card being read.
+- **No flicker while moving.** Focus is an arrow inside a text box. The painter compares box positions itself and rebuilds only when they change.
+- **The map is a picture.** It is drawn in plain TypeScript and sent as two images after the text, so a slow picture never delays a tap. Only the half that changed is sent again.
+
+Run steps come from Orrery's `runs.get`, and the steps still to come from `workflows.get`. If the workflow cannot be read, only the steps already reached are shown. Nothing is estimated.
+
 ## Moot on the glasses
 
 Four directions are built so they can be compared on the glasses. They share one answer engine, so confirming, holding, and failing work the same in each.

@@ -95,8 +95,8 @@ export function clip(value: string, px: number, lines: number): string {
 export function cursorRows(rows: readonly string[], focus: number, px: number, size = 7): { text: string; from: number } {
   const from = windowStart(rows.length, focus, size);
   const shown = rows.slice(from, from + size).map((row, index) => {
-    const line = `${from + index === focus ? `${MARK.cursor} ` : NO_CURSOR}${oneLine(row)}`;
-    return pxTruncate(line, px);
+    const line = `${from + index === focus ? `${MARK.cursor} ` : NO_CURSOR}${row}`;
+    return fit(line, px);
   });
   return { text: shown.join("\n"), from };
 }

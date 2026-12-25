@@ -29,6 +29,7 @@ export interface GateView {
   options: GateOptionView[];
   focus: number;
   armed: boolean;
+  /** Confirmed. It may still be waiting out the moment in which it can be stopped. */
   sending: boolean;
   /** What the armed option will do. */
   confirmText: string;
@@ -136,7 +137,7 @@ export function createGate(skin: GateSkin): Surface<GateState> {
         options: shown,
         focus: confirm.focus,
         armed: Boolean(picked),
-        sending: Boolean(confirm.sending),
+        sending: Boolean(confirm.sending ?? confirm.held),
         confirmText: picked ? consequence(picked, item) : "",
         hint: "",
         blocked: item.answerable ? undefined : (item.blockedReason ?? "Answer this on the computer."),

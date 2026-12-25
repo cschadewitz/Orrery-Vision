@@ -11,8 +11,8 @@ interface EdgeState extends Spot {
   peek?: boolean;
   /** The notice came by itself, so it also goes by itself. */
   until?: number;
-  /** Asks that were already announced. */
-  seen: string[];
+  /** The last arrival that was announced. */
+  told?: string;
 }
 
 const NOTICE_MS = 30_000;
@@ -22,7 +22,7 @@ export const edge: OrreryDirection = {
   id: "edge",
   label: "Edge line",
   home: {
-    start: (world): EdgeState => ({ index: 0, seen: waitingStops(world).map((stop) => stop.key) }),
+    start: (world): EdgeState => ({ index: 0, told: world.arrivedKey }),
     input(state: EdgeState, input, world): Step<EdgeState> {
       const all = waitingStops(world);
       if (input.action.do === "back") {
@@ -41,13 +41,13 @@ export const edge: OrreryDirection = {
     },
     update(state: EdgeState, world): Step<EdgeState> {
       const all = waitingStops(world);
-      const keys = all.map((stop) => stop.key);
-      const fresh = keys.find((key) => !state.seen.includes(key));
-      const seen = fresh || state.seen.some((key) => !keys.includes(key)) ? keys : state.seen;
-      if (fresh && !state.peek) return { state: { seen, key: fresh, index: keys.indexOf(fresh), peek: true, until: world.now + NOTICE_MS } };
-      const gone = state.peek && !keys.includes(state.key ?? "");
-      if (gone || (state.until !== undefined && world.now >= state.until)) return { state: rest({ ...state, seen }) };
-      return { state: seen === state.seen ? settle(state, all) : { ...settle(state, all), seen } };
+      const index = all.findIndex((stop) => stop.key === world.arrivedKey);
+      if (world.arrivedKey !== state.told && index >= 0 && !state.peek) {
+        return { state: { told: world.arrivedKey, key: world.arrivedKey, index, peek: true, until: world.now + NOTICE_MS } };
+      }
+      const gone = state.peek && !all.some((stop) => stop.key === state.key);
+      if (gone || (state.until !== undefined && world.now >= state.until)) return { state: rest(state) };
+      return { state: { ...settle(state, all), told: world.arrivedKey } };
     },
     page(state: EdgeState, world) {
       const all = waitingItems(world);
@@ -66,7 +66,7 @@ export const edge: OrreryDirection = {
 };
 
 function rest(state: EdgeState): EdgeState {
-  return { index: 0, seen: state.seen };
+  return { index: 0, told: state.told };
 }
 
 function nextName(state: EdgeState, world: World): string {

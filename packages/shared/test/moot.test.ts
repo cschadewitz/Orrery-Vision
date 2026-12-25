@@ -312,7 +312,7 @@ describe("shared home", () => {
     for (const id of ["ask-cards", "mailbox", "by-agent"] as const) {
       const [row, ...rest] = by(id).waiting(world);
       expect(rest).toEqual([]);
-      expect(row).toMatchObject({ key: "moot:keys", title: "4 need you: Dot, Duet, Grok", open: { to: "moot" } });
+      expect(row).toMatchObject({ key: "moot:keys", title: "Dot, Duet, Grok", open: { to: "moot" } });
     }
   });
 });
@@ -320,9 +320,9 @@ describe("shared home", () => {
 describe("ask cards", () => {
   it("skips with Later, then offers updates and threads", () => {
     const screen = new Screen(by("ask-cards"));
-    expect(screen.text).toContain("1/4 Dot asks");
+    expect(screen.text).toContain("1/4  Dot asks");
     screen.tap();
-    expect(screen.text).toContain("2/4 Duet asks");
+    expect(screen.text).toContain("2/4  Duet asks");
     screen.tap().tap().tap();
     expect(screen.text).toContain("Go through 4 asks");
     screen.down().tap();

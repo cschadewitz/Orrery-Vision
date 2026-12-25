@@ -2,7 +2,7 @@ import { getTextWidth } from "@evenrealities/pretext";
 import { MOOT_DIRECTIONS } from "../moot.js";
 import type { CheckStatus, OrreryInboxItem, PullRequestItem, RunProgressItem, StepMark, StepState } from "../protocol.js";
 import { formatElapsed, oneLine } from "../text.js";
-import { MARK } from "./draw.js";
+import { fit, MARK } from "./draw.js";
 import type { MootDirection, Waiting, World } from "./screen.js";
 
 /** What the screens say about the data. Everything here is read from the snapshots, never guessed. */
@@ -92,6 +92,14 @@ export function currentStep(run: RunProgressItem): { step: StepMark; index: numb
   return step ? { step, index } : undefined;
 }
 
+/** Orrery calls a step running while its agent waits for a permission. For the person it is asking. */
+export function stepsOf(run: RunProgressItem, world: World): StepMark[] {
+  const steps = run.steps ?? [];
+  const at = currentStep(run)?.index;
+  if (at === undefined || !isAsking(run, world)) return steps;
+  return steps.map((step, index) => (index === at && isCurrent(step) ? { ...step, state: "asking" } : step));
+}
+
 export function stepMark(state: StepState): string {
   switch (state) {
     case "done":
@@ -111,8 +119,8 @@ export function stepMark(state: StepState): string {
 }
 
 /** One mark per step. Long workflows show the part around the current step. */
-export function track(run: RunProgressItem, size = 8): string {
-  const steps = run.steps ?? [];
+export function track(run: RunProgressItem, world: World, size = 8): string {
+  const steps = stepsOf(run, world);
   if (steps.length === 0) return "";
   const at = currentStep(run)?.index ?? 0;
   const from = Math.max(0, Math.min(at - Math.floor(size / 2), steps.length - size));
@@ -132,6 +140,15 @@ export function phaseText(run: RunProgressItem, world: World): string {
   if (step.state === "held") return `${name}, ${run.phase}`;
   if (step.state === "ended") return `${name}, ended`;
   return step.tries ? `${name}, try ${step.tries}` : name;
+}
+
+/** The track and where it is, in one line. The mark already says "asking" when the words do not fit. */
+export function progress(run: RunProgressItem, world: World, px: number): string {
+  const marks = track(run, world);
+  const line = (words: string) => [marks, words].filter(Boolean).join("  ");
+  const full = line(phaseText(run, world));
+  const label = currentStep(run)?.step.label;
+  return fit(label && getTextWidth(full) > px ? line(label) : full, px);
 }
 
 export function stepNote(step: StepMark, world: World): string {
@@ -207,5 +224,3 @@ export function capital(value: string): string {
 export function wrapIndex(index: number, count: number): number {
   return count === 0 ? 0 : ((index % count) + count) % count;
 }
-
-export const widest = (values: readonly string[]): number => values.reduce((max, value) => Math.max(max, getTextWidth(value)), 0);

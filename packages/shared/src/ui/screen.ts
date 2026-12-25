@@ -67,6 +67,8 @@ export interface World {
   shownAt?: number;
   /** Set for a while after a new ask arrives, for the corner notice. */
   arrived?: string;
+  /** The `key` of the item that arrived last. It stays set. */
+  arrivedKey?: string;
 }
 
 /** Where a screen can send the person. The shell keeps the stack. */

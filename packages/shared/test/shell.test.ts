@@ -356,12 +356,12 @@ describe.each(STYLES)("the %s layout", (style) => {
         if (trouble === "orrery" && facts.inbox) facts = { ...facts, inbox: { ...facts.inbox, items: items.filter((item) => item.kind === "github"), orrery: { ok: false } }, runs: { asOf: "", runs: [], ok: false } };
         for (const route of routes) {
           for (const receipt of [undefined, "Approve: A run with a rather long name, number 3. Resume failed."]) {
-            shell = { ...newShell(), receipt, known: [] };
+            shell = { ...newShell(), receipt, known: { keys: [], moot: true } };
             take(shellUpdate(shell, facts));
             if (route.to !== "home") {
               // Open it on top of the home the way the shell does.
               const opened = shellInput({ ...shell, frames: shell.frames }, { action: { do: "shortcut", id: "screens" }, source: "menu", at: now }, facts).shell;
-              shell = { ...opened, frames: opened.frames.slice(0, 1), arrived: { text: "New: A run with a rather long name", until: now + 1 } };
+              shell = { ...opened, frames: opened.frames.slice(0, 1), arrived: { key: "orrery:3", text: "New: A run with a rather long name", until: now + 1 } };
               shell = openRoute(shell, route);
             }
             check(shellPage(shell, facts));
@@ -454,6 +454,21 @@ describe("moving around", () => {
     expect(shown()).toContain("New: Gate   Run b");
     tick(31_000);
     expect(shown()).toContain("2 need you");
+  });
+
+  it("waits for the data, so nothing already waiting is announced as new", () => {
+    given("board", [ask("a")], [run("b")]);
+    const { inbox, runs } = facts;
+    shell = newShell();
+    facts = { ...facts, inbox: null, runs: null };
+    tick(10);
+    expect(shell.frames).toHaveLength(0);
+    facts = { ...facts, inbox };
+    tick(10);
+    facts = { ...facts, runs };
+    tick(10);
+    expect(shown()).toContain("▶ Gate  Run a");
+    expect(shown()).not.toContain("New:");
   });
 
   it("draws the map again only when the picture changes", () => {

@@ -45,7 +45,7 @@ function stops(world: World): MapStop[] {
       open: item.open,
       runId: runId?.kind === "orrery" ? runId.runId : undefined,
       lines: [item.title, step ? `${step}, asking you` : `${item.tag}, asking you`, askAge(item, world)],
-      hint: "Tap to answer",
+      hint: "Tap to open",
     };
   });
   const covered = new Set(asks.map((stop) => stop.runId));

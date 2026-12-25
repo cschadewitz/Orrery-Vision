@@ -93,7 +93,7 @@ export function mootWaiting(world: World): Waiting[] {
     {
       ...askWaiting(oldest, world.now),
       key: `moot:${newest.id}`,
-      title: `${asks.length} need you: ${names(asks)}`,
+      title: names(asks),
       question: asks.map((ask) => `${ask.from}, ${ask.subject}`).join("\n"),
       detail: undefined,
       open: { to: "moot" },

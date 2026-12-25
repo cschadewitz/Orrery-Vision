@@ -2,7 +2,7 @@ import { LINE_HEIGHT } from "../pages.js";
 import { formatElapsed, oneLine } from "../text.js";
 import type { Input } from "../input.js";
 import { MOOT_DIRECTIONS } from "../moot.js";
-import { askOf, checkMark, checkText, currentStep, mootDirection, moving, needs, phaseText, pulls, runAge, runs, stepMark, stepNote, track, waitingItems, wrapIndex } from "./data.js";
+import { askOf, checkMark, checkText, currentStep, mootDirection, moving, needs, phaseText, progress, pulls, runAge, runs, stepMark, stepNote, stepsOf, waitingItems, wrapIndex } from "./data.js";
 import { clip, cursorRows, fit, header, hint, INNER, page, text, windowStart } from "./draw.js";
 import type { Box, MootStyle, OrreryStyle, Route, Step, Surface, World } from "./screen.js";
 
@@ -110,8 +110,8 @@ export const runsScreen = list(
     if (all.length === 0) {
       return [...header("Runs", status, world), text("rows", TOP, world.runs?.ok === false ? "Orrery did not send its runs." : "No active runs.", { level: 2 }), hint(BACK)];
     }
-    const rows = all.map((run) => [run.name, [track(run), phaseText(run, world)].filter(Boolean).join("  ")] as const);
-    return [...header("Runs", status, world), ...columns(rows, focus, 220), hint(OPEN)];
+    const rows = all.map((run) => [run.name, progress(run, world, INNER - 200)] as const);
+    return [...header("Runs", status, world), ...columns(rows, focus, 200), hint(OPEN)];
   },
 );
 
@@ -160,7 +160,7 @@ export const runScreen: Surface<Reading> = {
     const run = runs(world).find((item) => item.id === state.id);
     if (!run) return page(...header(state.title || "Run", "", world), text("steps", TOP, "This run is no longer active.", { level: 2 }), hint(BACK));
     const foot = hint(askOf(world, run.id) ? "Tap to answer      Double-tap: back" : BACK);
-    const steps = run.steps ?? [];
+    const steps = stepsOf(run, world);
     if (steps.length === 0) {
       const lines = [phaseText(run, world), run.agentId ? oneLine(run.agentId) : "", run.waitingOn ? `Waiting on ${oneLine(run.waitingOn).replace(/-/g, " ")}` : ""];
       return page(...header(run.name, runAge(run, world), world), text("steps", TOP, lines.filter(Boolean).join("\n"), { h: LIST_H }), foot);

@@ -12,6 +12,7 @@ Verified in this repository by unit tests, `pnpm check`, GitHub CI, and the offi
 - Gate layout: choices in one bottom row, question paged with `@evenrealities/pretext`.
 - Inbox transitions: read-only details from the right, gates from the bottom, reverse on close, tunable frames, `motion=0` to disable. Covered by motion unit tests and simulator preview.
 - Mic test page (`?page=mictest`) with simulator tone fallback. Clip upload path is implemented. The simulator has no real microphone.
+- Switchable screens: Next up, Board, Edge line and Orrery map, with Classic kept. Unit tests walk every screen of each one with full, empty and broken data, and each was run in the simulator against the mock bridge.
 - `pnpm dev` on Windows after the `pnpm.cmd` spawn fix. `pnpm dev:device` writes a LAN origin and prints or runs the QR command.
 
 Casey has run the Plugin on real G2 glasses, not only in the simulator:
@@ -33,9 +34,11 @@ Still open, including items Casey has not finished on device:
 - **Gestures on device after the later layout work.** List swipe focus, a single tap with missing `eventType`, double-tap back, landing-page system exit, long-press refresh, and whether the header clips.
 - **iPhone background behavior.** BLE and the Even WebView when the phone locks: socket drops, timer freeze, reconnect on `FOREGROUND_ENTER_EVENT`, HTTP inbox refresh. QR sideload is not the same as a packaged build for that test.
 - **Live Orrery daemon.** Tests use an in-memory mock shaped like `inputs.list`, `inputs.answer`, `runs.list`, and `runs.resume`. A real daemon, including `step.changed` notifications, has not been exercised from this repo.
+- **The new screens on G2.** None of the switchable screens has been worn. Check whether tap then hold sends an armed answer, how long the map takes to appear, and how dim text reads outdoors.
+- **Live run steps.** `runs.get` and `workflows.get` are read with the shapes from the Orrery source. A real daemon has not answered them here.
 - **Live Moot.** The client is tested against a mock and a local fake server. It has not read from or posted to a real Moot.
 - **Moot directions on G2.** The four Moot directions were drawn in the Even Hub simulator with sample messages. They have not been worn.
-- **Live GitHub GraphQL.** Check-state mapping is unit tested. The query has not been sent to `api.github.com` from this project.
+- **Live GitHub GraphQL.** Check-state mapping is unit tested. The query now names each check. The first version of it asked for fields that GitHub's schema does not have on a rollup. The new one has not been sent to `api.github.com` from this project.
 - **Packaged install.** `vite build` succeeds. `evenhub pack`, `evenhub create`, and a private build install on the phone were not run as part of landing the app. `evenhub qr` for a LAN preview is documented; an end-to-end QR session on Casey's iPhone is not recorded as confirmed.
 - **Tailscale serve origin.** Publishing the bridge with `tailscale serve` and putting that exact HTTPS origin in `app.json` (no wildcards) is documented and untested from the phone.
 - **Pairing on a real device** after `BRIDGE_KEY` is cleared, including the localhost-only confirm step.
@@ -45,7 +48,6 @@ Still open, including items Casey has not finished on device:
 1. **Unified input action-mapping layer.** Map temple touchpads, the G2 / R1 ring, alternative BLE or HID inputs, and voice onto the same actions: up, down, select, back, macros, and push-to-talk. Research notes: [research/input-devices.md](research/input-devices.md).
 2. **Voice capture for free-text questions.** Those asks are shown today and cannot be answered on the glasses.
 3. **Status widget and gate-open notifications.** Surface waiting asks without opening the inbox first.
-4. **Name the failing CI checks on a pull request.** The inbox currently shows passing / failing / pending / unknown only.
-5. **Live `step.changed` phase updates.** The bridge already subscribes to `step.changed` and refetches the run list. Keep the step phase from that event instead of treating every notification as a full refetch.
+4. **Settle on one direction** for Orrery and one for Moot after wearing them, then remove the rest.
 
 Do not add "always" grants, GitHub writes, or a path that puts Orrery or GitHub tokens on the glasses while building these.

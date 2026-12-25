@@ -40,8 +40,9 @@ export interface Shell {
   shownAt?: number;
   /** Taps before this are strays from the one that sent something. */
   quietUntil: number;
-  known?: string[];
-  arrived?: { text: string; until: number };
+  /** What was waiting at the last look, and whether Moot had been read by then. */
+  known?: { keys: string[]; moot: boolean };
+  arrived?: { key: string; text: string; until: number };
 }
 
 /** An effect with the frame that asked for it. */
@@ -60,10 +61,10 @@ const ARRIVED_MS = 10_000;
 export const newShell = (): Shell => ({ frames: [], nextId: 1, quietUntil: 0 });
 
 /** What the app knows. The shell adds the rest of `World`. */
-export type Facts = Omit<World, "receipt" | "shownAt" | "arrived">;
+export type Facts = Omit<World, "receipt" | "shownAt" | "arrived" | "arrivedKey">;
 
 function worldOf(shell: Shell, facts: Facts): World {
-  return { ...facts, receipt: shell.receipt, shownAt: shell.shownAt, arrived: shell.arrived?.text };
+  return { ...facts, receipt: shell.receipt, shownAt: shell.shownAt, arrived: facts.now < (shell.arrived?.until ?? 0) ? shell.arrived?.text : undefined, arrivedKey: shell.arrived?.key };
 }
 
 /** In Classic only the screens opened over it belong to the shell. */
@@ -135,6 +136,10 @@ function apply(shell: Shell, frame: Frame, step: Step<unknown>, facts: Facts): S
 }
 
 export function shellInput(shell: Shell, input: Input, facts: Facts, frameId?: number): ShellStep {
+  if (!facts.inbox || !facts.runs) {
+    const type = input.action.do === "back" ? "exit" : input.action.do === "select" ? "refresh" : undefined;
+    return { shell, effects: type ? [{ frame: 0, effect: { type } }] : [] };
+  }
   let current = shell.frames.length ? shell : home(shell, worldOf(shell, facts));
   const frame = current.frames.at(-1);
   if (!frame) return { shell: current, effects: [] };
@@ -184,6 +189,8 @@ function shortcut(shell: Shell, id: Shortcut, facts: Facts): ShellStep {
 
 /** Runs when data arrives and once a second. */
 export function shellUpdate(shell: Shell, facts: Facts): ShellStep {
+  // Wait for both, or the arrow would start on whatever happened to load first.
+  if (!facts.inbox || !facts.runs) return { shell, effects: [] };
   let next = shell.frames.length ? shell : home(shell, worldOf(shell, facts));
   const effects: ShellEffect[] = [];
   next = notice(next, facts);
@@ -205,13 +212,10 @@ function notice(shell: Shell, facts: Facts): Shell {
   if (!facts.inbox) return shell;
   const all = waitingItems(worldOf(shell, facts));
   const known = shell.known;
-  const fresh = known && all.find((item) => !known.includes(item.key));
-  const arrived = fresh
-    ? { text: `New: ${fresh.title}`, until: facts.now + ARRIVED_MS }
-    : shell.arrived && facts.now < shell.arrived.until
-      ? shell.arrived
-      : undefined;
-  return { ...shell, known: all.map((item) => item.key), arrived };
+  // Messages that were there when Moot was first read are not news.
+  const fresh = known && all.find((item) => !known.keys.includes(item.key) && (item.source === "orrery" || known.moot));
+  const arrived = fresh ? { key: fresh.key, text: `New: ${fresh.title}`, until: facts.now + ARRIVED_MS } : shell.arrived;
+  return { ...shell, known: { keys: all.map((item) => item.key), moot: facts.moot !== null }, arrived };
 }
 
 /** The bridge answered. The screen that sent it may be gone, and then the home says what happened. */
@@ -231,7 +235,7 @@ export function shellResult(shell: Shell, frameId: number, result: Result, facts
 export function shellPage(shell: Shell, facts: Facts): Page {
   const world = worldOf(shell, facts);
   const frame = shell.frames.at(-1);
-  const drawn = frame ? surfaceFor(frame.route, world).page(frame.state, world) : nothing.page(null, world);
+  const drawn = frame ? surfaceFor(frame.route, world).page(frame.state, world) : { boxes: [text("main", 0, facts.online ? "Orrery Vision\nReading what needs you." : "The bridge is not answering.\nTap to retry.", { h: 288, capture: true })] };
   if (drawn.boxes.some((box) => box.capture)) return drawn;
   const first = drawn.boxes.findIndex((box) => box.kind !== "image");
   return { boxes: drawn.boxes.map((box, index) => (index === first ? { ...box, capture: true } : box)) };

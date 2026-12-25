@@ -37,6 +37,7 @@ import { loadStyles, mountStylePicker, saveStyles } from "./styles.js";
 import { playTransition } from "./transition.js";
 import { mountClipPanel } from "./clips.js";
 import { createMicController } from "./mic.js";
+import { createMootStore, type MootStore } from "./moot.js";
 import { bridgeUrlFromEnv, devBridgeKey, openSession, Unauthorized, type BridgeSession } from "./session.js";
 import { createStorage } from "./storage.js";
 
@@ -50,7 +51,9 @@ type AppEvent =
   /** A timer that one of the switchable screens asked for. */
   | { type: "shellTimer"; frame: number; input: Input }
   | { type: "shellResult"; frame: number; result: Result }
-  | { type: "styles"; styles: Styles };
+  | { type: "styles"; styles: Styles }
+  /** New Moot messages, or a thread that finished loading. The store has them. */
+  | { type: "moot" };
 type AppEffect = Effect | ({ type: "shell" } & ShellEffect);
 
 const hub = await waitForEvenAppBridge();
@@ -67,6 +70,7 @@ let styles: Styles = readStyles(null, null);
 let online = false;
 let lastSeen = Date.now();
 let session: BridgeSession | undefined;
+let moot: MootStore | undefined;
 let bridgeBase = "";
 let bridgeToken = "";
 let presenting = false;
@@ -192,6 +196,8 @@ function reduceInto(event: AppEvent): AppEffect[] {
       styles = event.styles;
       showStyles?.(styles);
       return takeShell(shellUpdate(shell, facts()));
+    case "moot":
+      return model.paired ? takeShell(shellUpdate(shell, facts())) : [];
     case "input":
       if (shellActive() || opensShell(event.input)) return takeShell(shellInput(shell, event.input, facts()));
       break;
@@ -219,8 +225,7 @@ function resetShell(): void {
 }
 
 function facts(): Facts {
-  // Moot: put its snapshot here once the bridge sends one.
-  return { now: Date.now(), inbox: model.inbox, runs: model.runs, moot: null, online, lastSeen, styles };
+  return { now: Date.now(), inbox: model.inbox, runs: model.runs, moot: moot?.snapshot() ?? null, online, lastSeen, styles };
 }
 
 function takeShell(step: ShellStep): AppEffect[] {
@@ -366,10 +371,11 @@ async function runShellEffect({ frame, effect }: ShellEffect): Promise<void> {
       if (result.ok) await refresh();
       return;
     }
-    case "moot":
-      // Moot: send the command to the bridge here, then dispatch its result the same way.
-      dispatch({ type: "shellResult", frame, result: { of: "moot", ok: false, detail: "Moot is not connected." } });
+    case "moot": {
+      const result: Result | null = moot ? await moot.run(effect.command) : { of: "moot", ok: false, detail: "Not connected" };
+      if (result) dispatch({ type: "shellResult", frame, result });
       return;
+    }
     case "timer":
       setTimeout(() => {
         const at = Date.now();
@@ -414,6 +420,7 @@ async function unpair(): Promise<void> {
   await storage.delete(TOKEN_KEY);
   session?.close();
   session = undefined;
+  moot = undefined;
   dispatch({ type: "unpaired" });
 }
 
@@ -468,9 +475,17 @@ async function connect(url: string, key: string): Promise<void> {
     (message) => {
       if (message.type === "inbox") dispatch({ type: "inbox", snapshot: message.snapshot });
       if (message.type === "runs") dispatch({ type: "runs", snapshot: message.snapshot });
+      if (message.type === "moot") moot?.accept(message.snapshot);
     },
     (message) => {
       if (model.paired) dispatch({ type: "connectionError", message });
+    },
+  );
+  moot = createMootStore(
+    session,
+    () => dispatch({ type: "moot" }),
+    (error) => {
+      if (error instanceof Unauthorized) void unpair();
     },
   );
   try {
@@ -483,6 +498,7 @@ async function connect(url: string, key: string): Promise<void> {
     void clips?.reload();
     const runs = await session.runs();
     dispatch({ type: "runs", snapshot: runs });
+    await loadMoot();
     await storage.set(URL_KEY, url);
     await storage.set(TOKEN_KEY, key);
   } catch (error) {
@@ -509,12 +525,22 @@ async function refresh(): Promise<void> {
   try {
     dispatch({ type: "inbox", snapshot: await session.inbox() });
     dispatch({ type: "runs", snapshot: await session.runs() });
+    await loadMoot();
   } catch (error) {
     if (error instanceof Unauthorized) {
       await unpair();
       return;
     }
     dispatch({ type: "connectionError", message: error instanceof Error ? error.message : "Refresh failed" });
+  }
+}
+
+/** Moot is extra. When it cannot be read, Orrery still works. */
+async function loadMoot(): Promise<void> {
+  try {
+    if (session) moot?.accept(await session.moot());
+  } catch (error) {
+    if (error instanceof Unauthorized) throw error;
   }
 }
 

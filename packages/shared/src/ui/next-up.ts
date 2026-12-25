@@ -1,6 +1,6 @@
 import { LINE_HEIGHT } from "../pages.js";
 import { oneLine } from "../text.js";
-import { askAge, moving, needs, phaseText, pullsLine, runs, track, trouble, waitingItems } from "./data.js";
+import { askAge, moving, needs, progress, pullsLine, runs, trouble, waitingItems } from "./data.js";
 import { clip, fit, header, hint, INNER, MARK, page, text } from "./draw.js";
 import { homeInput, settle, spotIndex, waitingStops, type Spot } from "./home.js";
 import type { Box, OrreryDirection, Page, World } from "./screen.js";
@@ -55,7 +55,7 @@ function quiet(world: World): Page {
     text("receipt", 34, world.receipt ? fit(`${MARK.done}  ${world.receipt}`, INNER) : "", { h: LINE_HEIGHT + 2, level: 2 }),
   ];
   const body = wrong ? wrong.detail : on.length ? on.map((run) => fit(run.name, 210)).join("\n") : "No runs are moving.";
-  const side = wrong ? "" : on.map((run) => fit([track(run), phaseText(run, world)].filter(Boolean).join("  "), 330)).join("\n");
+  const side = wrong ? "" : on.map((run) => progress(run, world, 330)).join("\n");
   return page(
     ...boxes,
     text("names", 70, body, { w: wrong || !on.length ? INNER : 220, h: 5 * LINE_HEIGHT + 2, level: 3 }),
