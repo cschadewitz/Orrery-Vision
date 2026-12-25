@@ -21,6 +21,28 @@ flowchart LR
 | `services/bridge` | Node service. CORS, pairing, Orrery and GitHub proxies. |
 | `packages/shared` | Bridge messages and the view model the glasses render. |
 
+## Screens
+
+There are five ways to show Orrery and four ways to show Moot. Pick them on the glasses, on the phone page, or in the address.
+
+| Orrery | What you see |
+| --- | --- |
+| **Next up** (default) | One card at a time, the most urgent first. |
+| **Board** | What needs you on the left, what is moving on the right, pull requests below. An ask opens beside the list. |
+| **Edge line** | One line at the bottom. A new ask raises a second line, and answering uses the lower half. |
+| **Orrery map** | Each run is a planet and its ring is the step it is on. Runs that wait for you line up at the top. |
+| **Classic** | The first version, described below. |
+
+Moot has **Ask cards**, **One inbox**, **Mailbox** and **By agent**.
+
+- On the glasses: swipe past the last item to reach **Places**, then **Change screens**. It is also in the glasses' own menu (tap, then hold).
+- On the phone: the **Screens** section of the page that hosts the Plugin.
+- In the address: `?orrery=board&moot=mailbox`. The ids are `next-up`, `board`, `edge`, `map`, `classic`, and `ask-cards`, `one-inbox`, `mailbox`, `by-agent`.
+
+Except in Classic, swipe moves, tap opens, double-tap goes back, and Places also has runs with their steps, pull requests with each named check, and the mic test. Hold does nothing yet. It is kept for talking.
+
+## Classic
+
 The landing page shows how many Orrery inputs are waiting. The inbox lists those inputs and your open pull requests with CI status. Swipe moves, tap opens. On a gate the choices sit in one row at the bottom and the question uses the rest of the screen, turning a page when it does not fit. Swipe moves the highlight. Tap, then tap again, to confirm. Double-tap goes back. On the landing page it calls the system exit dialog. **Agent runs** lists active runs with their phase and elapsed time. Orrery pushes `run.changed` and `input.*` notifications. The bridge refetches when those arrive.
 
 ## Try it in the simulator
@@ -36,10 +58,10 @@ pnpm dev
 `pnpm dev` starts the bridge on `http://127.0.0.1:8787` and the Plugin on port 5173. The example env uses built-in mocks and `BRIDGE_KEY=dev-bridge-key`, which the dev build of the Plugin sends. No Orrery daemon and no GitHub token are required.
 
 ```sh
-npx @evenrealities/evenhub-simulator@latest http://localhost:5173
+npx @evenrealities/evenhub-simulator@latest "http://localhost:5173/?orrery=classic"
 ```
 
-What you should see:
+Leave out `?orrery=classic` for the default screens. What you should see in Classic:
 
 1. **Needs you: 3**. **Inbox** lists those three Orrery rows and two mock pull requests.
 2. Open **Allow the test command?** Tap **Allow once**, then tap it again. The row disappears. **Allow always** is not in the list.
@@ -76,16 +98,26 @@ Remove it when you are done: `Remove-NetFirewallRule -DisplayName "Orrery Vision
 
 ## Gestures
 
+This table is for Classic.
+
 | Gesture | Landing | Other screens |
 | --- | --- | --- |
 | Swipe | Move the list highlight | Move the list highlight |
-| Tap | Open Inbox, Agent runs, or Mic test | Open a row, or confirm the option already selected |
+| Tap | Open Inbox, Agent runs, Mic test, or Change screens | Open a row, or confirm the option already selected |
 | Double tap | System exit dialog | Back |
 | Long press | Refresh | Refresh |
+
+The ring and both temples send the same gestures. What each one means is set in `TOUCH` in `packages/shared/src/input.ts`.
+
+A gate takes two taps. The first arms the highlighted choice and the second confirms it. The answer goes out 1.3 seconds later, and going back or opening the glasses' menu in that time cancels it. Taps within 1.5 seconds of a swipe are ignored, and an armed choice is dropped after 8 seconds.
+
+A Bluetooth keypad or keyboard paired with the phone also works while the phone is unlocked with the app open. The letters are `u` up, `d` down, `s` select, `b` back, `n` next waiting, `o` Orrery and `r` refresh. They are set in `packages/shared/src/keypad.ts`.
 
 A single tap is delivered with no `eventType`. The app treats a missing type as a click only when a system or list event is actually present. On **Mic test**, swipe switches Glasses and Phone, tap starts or stops the clip, and double-tap goes back.
 
 ## Transitions
+
+Classic only. The other screens change text in place.
 
 Opening a pull request, a run, or a message sweeps that text in from the right, beside the list it came from. Opening an Orrery gate or question raises its text from the bottom until it fills the screen. Double-tap plays the same frames in reverse, then rebuilds the list. A gesture during a transition skips to the end of that transition and then runs.
 
@@ -100,7 +132,7 @@ http://127.0.0.1:5173/?frames=6&frameMs=120
 
 ## Testing microphones (AirPods vs glasses)
 
-**Mic test** is the third row on the landing page. `?page=mictest` opens it after the bridge connects. The glasses show the source, whether a clip is recording, a text level meter, peak, RMS, frame count, and how many frames arrived as `audio.source` glasses or phone and as `speakerRole` self, other, or unknown.
+**Mic test** is the third row on the Classic landing page, and a row in Places on the other screens. `?page=mictest` opens it after the bridge connects. The glasses show the source, whether a clip is recording, a text level meter, peak, RMS, frame count, and how many frames arrived as `audio.source` glasses or phone and as `speakerRole` self, other, or unknown.
 
 Tap records about 8 seconds (tap again to stop sooner). Each clip is a WAV posted to the bridge at `POST /mic-test/clips` and written under `services/bridge/data/mic-tests/` (gitignored). The phone page that hosts the Plugin lists those clips and plays them. The same bridge key as the rest of the API is required.
 

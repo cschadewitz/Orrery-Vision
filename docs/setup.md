@@ -64,6 +64,24 @@ GITHUB_MOCK=0
 
 The bridge sends one GraphQL query to `https://api.github.com/graphql` for the viewer's open pull requests. CI is the latest `statusCheckRollup` on the head commit: passing, failing, pending, or unknown.
 
+## Moot (optional)
+
+The glasses can show what your agents are waiting for in [Moot](https://github.com/cschadewitz/Moot), and send short replies. With no Orrery token and no Moot token the bridge uses sample messages. With a live Orrery and no Moot token, Moot is off, so sample messages never sit next to real gates.
+
+On the machine that runs Moot, issue a token for your own human account, not for an agent:
+
+```sh
+moot admin tokens issue casey --label glasses --scopes moot:read,moot:write
+```
+
+```sh
+MOOT_URL=https://your-moot.example
+MOOT_TOKEN=...
+MOOT_MOCK=0
+```
+
+The bridge refuses a token that belongs to an agent, one that cannot write, and a plain `http` address that is not on this computer. `GET /health` reports `moot` as `mock`, `live`, or `off`.
+
 ## 5. Reach the bridge from the phone
 
 The simulator uses `127.0.0.1` because it runs on your computer. The phone does not.
@@ -156,4 +174,4 @@ If `audioControl` fails, or no PCM arrives within 3 seconds, the glasses show th
 pnpm check
 ```
 
-That typechecks, runs the unit tests, and builds the Plugin. Tests use the mock daemon and mock GitHub. They do not need a live Orrery or a network call to GitHub.
+That typechecks, runs the unit tests, and builds the Plugin. Tests use the mock daemon, mock GitHub, and mock Moot. They do not need a live Orrery or a network call to GitHub.

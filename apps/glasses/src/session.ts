@@ -1,9 +1,24 @@
-import type { AnswerRequest, AnswerResponse, BridgeServerMessage, InboxSnapshot, RunsSnapshot } from "@orrery-vision/shared";
+import type {
+  AnswerRequest,
+  AnswerResponse,
+  BridgeServerMessage,
+  InboxSnapshot,
+  MootReadRequest,
+  MootReplyRequest,
+  MootReplyResponse,
+  MootSnapshot,
+  MootThreadPage,
+  RunsSnapshot,
+} from "@orrery-vision/shared";
 
 export interface BridgeSession {
   inbox(): Promise<InboxSnapshot>;
   runs(): Promise<RunsSnapshot>;
   answer(request: AnswerRequest): Promise<AnswerResponse>;
+  moot(): Promise<MootSnapshot>;
+  mootThread(threadId: string): Promise<MootThreadPage>;
+  mootReply(request: MootReplyRequest): Promise<MootReplyResponse>;
+  mootRead(request: MootReadRequest): Promise<MootReplyResponse>;
   /** Reconnect when the phone WebView returns to the foreground. */
   wake(): void;
   close(): void;
@@ -62,6 +77,10 @@ export function openSession(
     inbox: () => getJson<InboxSnapshot>(base, token, "/v1/inbox"),
     runs: () => getJson<RunsSnapshot>(base, token, "/v1/runs"),
     answer: (request) => sendJson<AnswerResponse>(base, token, "/v1/answer", request),
+    moot: () => getJson<MootSnapshot>(base, token, "/v1/moot"),
+    mootThread: (threadId) => getJson<MootThreadPage>(base, token, `/v1/moot/threads/${encodeURIComponent(threadId)}`),
+    mootReply: (request) => sendJson<MootReplyResponse>(base, token, "/v1/moot/reply", request),
+    mootRead: (request) => sendJson<MootReplyResponse>(base, token, "/v1/moot/read", request),
     wake() {
       if (retry) clearTimeout(retry);
       const current = socket;
@@ -92,6 +111,7 @@ async function sendJson<T>(base: string, token: string, path: string, body: unkn
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(20_000),
   });
   if (response.status === 401) throw new Unauthorized();
   const payload = (await response.json()) as T;

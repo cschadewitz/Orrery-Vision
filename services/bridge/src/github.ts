@@ -1,4 +1,4 @@
-import type { CheckStatus, PullRequestItem } from "@orrery-vision/shared";
+import type { CheckStatus, PullCheck, PullRequestItem } from "@orrery-vision/shared";
 import { redact } from "./orrery.js";
 
 export interface GithubClient {
@@ -19,8 +19,14 @@ const QUERY = `
             nodes {
               commit {
                 statusCheckRollup {
-                  ... on CheckRun { conclusion status }
-                  ... on StatusCheckRollup { state }
+                  state
+                  contexts(first: 50) {
+                    nodes {
+                      __typename
+                      ... on CheckRun { name status conclusion startedAt completedAt }
+                      ... on StatusContext { context state }
+                    }
+                  }
                 }
               }
             }
@@ -35,6 +41,19 @@ interface Rollup {
   state?: string;
   conclusion?: string | null;
   status?: string;
+  contexts?: { nodes?: (RawCheck | null)[] };
+}
+
+interface RawCheck {
+  /** A check run. */
+  name?: string;
+  status?: string;
+  conclusion?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  /** A commit status. */
+  context?: string;
+  state?: string;
 }
 
 export function checkStatus(rollup: Rollup | null | undefined): CheckStatus {
@@ -90,6 +109,23 @@ interface RawPull {
   commits?: { nodes?: { commit?: { statusCheckRollup?: Rollup | null } }[] };
 }
 
+const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+const RANK: Record<CheckStatus, number> = { failing: 0, pending: 1, unknown: 2, passing: 3 };
+
+/** Named checks, failing ones first. A check that ran twice keeps its last run. */
+export function namedChecks(rollup: Rollup | null | undefined): PullCheck[] {
+  const byName = new Map<string, PullCheck>();
+  for (const raw of rollup?.contexts?.nodes ?? []) {
+    const name = raw?.name ?? raw?.context;
+    if (!raw || !name) continue;
+    const state = (raw.conclusion ?? raw.state ?? "").toUpperCase();
+    const status: CheckStatus = PASSED.has(state) ? "passing" : state === "" ? "pending" : checkStatus({ state });
+    const tookMs = raw.startedAt && raw.completedAt ? Date.parse(raw.completedAt) - Date.parse(raw.startedAt) : NaN;
+    byName.set(name, { name, status, ...(Number.isFinite(tookMs) && tookMs >= 0 ? { tookMs } : {}) });
+  }
+  return [...byName.values()].sort((a, b) => RANK[a.status] - RANK[b.status]);
+}
+
 function toPull(pull: RawPull): PullRequestItem {
   const rollup = pull.commits?.nodes?.[0]?.commit?.statusCheckRollup;
   return {
@@ -100,6 +136,7 @@ function toPull(pull: RawPull): PullRequestItem {
     title: pull.title,
     url: pull.url,
     ci: checkStatus(rollup),
+    checks: namedChecks(rollup),
     updatedAt: pull.updatedAt,
   };
 }

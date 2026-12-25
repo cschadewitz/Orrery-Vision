@@ -4,6 +4,7 @@ import { isAlwaysOption, type AnswerRequest, type AnswerResponse, type InboxSnap
 import { WebSocket, WebSocketServer } from "ws";
 import { isLoopbackAddress, type BridgeAuth } from "./auth.js";
 import type { GithubClient } from "./github.js";
+import { createMootService, type MootClient } from "./moot.js";
 import { createMicStore, defaultMicDir, type MicStore } from "./mic-store.js";
 import { answerableInput, redact, type AnswerCommand, type OrreryClient } from "./orrery.js";
 import { toInbox, toRuns } from "./project.js";
@@ -21,6 +22,9 @@ export interface BridgeOptions {
   /** WAV clips from the glasses mic test. Defaults to services/bridge/data/mic-tests. */
   micDir?: string;
   micStore?: MicStore;
+  /** Leave out to run without Moot. */
+  moot?: MootClient;
+  mootMode?: "mock" | "live" | "off";
 }
 
 export interface BridgeHandle {
@@ -38,6 +42,12 @@ export async function startBridge(options: BridgeOptions): Promise<BridgeHandle>
   let inbox: InboxSnapshot | undefined;
   let runs: RunsSnapshot | undefined;
   let refreshing: Promise<void> | undefined;
+  const moot = createMootService({
+    client: options.moot,
+    secrets,
+    watch: Boolean(options.pollMs && options.pollMs > 0),
+    onChange: (snapshot) => broadcast({ type: "moot", snapshot }),
+  });
   const safe = (error: unknown) => redact(error instanceof Error ? error.message : "request failed", secrets);
 
   const refresh = (): Promise<void> => {
@@ -114,12 +124,16 @@ export async function startBridge(options: BridgeOptions): Promise<BridgeHandle>
           socket.send(JSON.stringify({ type: "hello", protocol: 1 }));
           if (inbox) socket.send(JSON.stringify({ type: "inbox", snapshot: inbox }));
           if (runs) socket.send(JSON.stringify({ type: "runs", snapshot: runs }));
+          socket.send(JSON.stringify({ type: "moot", snapshot: moot.snapshot() }));
         } else {
           socket.close(4001, "unauthorized");
         }
         return;
       }
-      if (message.type === "refresh") void refresh();
+      if (message.type === "refresh") {
+        void refresh();
+        void moot.refresh();
+      }
     });
     socket.on("close", () => {
       clearTimeout(timer);
@@ -142,6 +156,7 @@ export async function startBridge(options: BridgeOptions): Promise<BridgeHandle>
         ok: true,
         orrery: options.orreryMode ?? "live",
         github: options.githubMode ?? "live",
+        moot: options.mootMode ?? (options.moot ? "live" : "off"),
         protocol: 1,
       });
       return;
@@ -234,6 +249,43 @@ export async function startBridge(options: BridgeOptions): Promise<BridgeHandle>
       return send(req, res, 200, response);
     }
 
+    if (req.method === "GET" && path === "/v1/moot") {
+      await moot.refresh();
+      return send(req, res, 200, moot.snapshot());
+    }
+    if (req.method === "GET" && path.startsWith("/v1/moot/threads/")) {
+      const id = decodeURIComponent(path.slice("/v1/moot/threads/".length));
+      try {
+        const page = await moot.thread(id);
+        if (!page) return send(req, res, 404, { ok: false, error: "unknown thread" });
+        return send(req, res, 200, page);
+      } catch (error) {
+        return send(req, res, 502, { ok: false, error: safe(error) });
+      }
+    }
+    if (req.method === "POST" && path === "/v1/moot/reply") {
+      const body = await jsonBody(req);
+      const messageId = stringField(body, "messageId");
+      const text = stringField(body, "text");
+      const replyKey = stringField(body, "replyKey");
+      if (!messageId || text === undefined || !replyKey || !/^[A-Za-z0-9-]{8,64}$/.test(replyKey)) {
+        return send(req, res, 400, { ok: false, error: "messageId, text, and replyKey are required" });
+      }
+      const outcome = await moot.reply(messageId, text, replyKey);
+      if (!outcome.ok) return send(req, res, outcome.status, { ok: false, error: outcome.error });
+      return send(req, res, 200, { ok: true });
+    }
+    if (req.method === "POST" && path === "/v1/moot/read") {
+      const body = await jsonBody(req);
+      const ids = (body as { messageIds?: unknown } | null)?.messageIds;
+      if (!Array.isArray(ids) || ids.length > 100 || !ids.every((id) => typeof id === "string")) {
+        return send(req, res, 400, { ok: false, error: "messageIds is required" });
+      }
+      const outcome = await moot.markRead(ids);
+      if (!outcome.ok) return send(req, res, outcome.status, { ok: false, error: outcome.error });
+      return send(req, res, 200, { ok: true });
+    }
+
     if (req.method === "GET" && path === "/mic-test/clips") {
       return send(req, res, 200, { clips: await clips.list() });
     }
@@ -276,6 +328,7 @@ export async function startBridge(options: BridgeOptions): Promise<BridgeHandle>
     server.listen(options.port, options.host, () => resolve());
   });
   await refresh();
+  void moot.refresh();
   const address = server.address() as AddressInfo;
   const url = `http://${options.host}:${address.port}`;
 
@@ -287,6 +340,7 @@ export async function startBridge(options: BridgeOptions): Promise<BridgeHandle>
     async close() {
       if (poll) clearInterval(poll);
       stopWatch();
+      moot.close();
       for (const client of clients) client.close();
       sockets.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));

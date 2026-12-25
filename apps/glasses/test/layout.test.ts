@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialModel, pageFor, reduce, type InboxSnapshot } from "@orrery-vision/shared";
+import { initialModel, pageFor, reduce, type InboxSnapshot, type Model } from "@orrery-vision/shared";
 import { OPTION_ROW } from "@orrery-vision/shared";
 import { CANVAS_HEIGHT, CANVAS_WIDTH, layoutFor, PANEL_WIDTH, rightPanelLayout } from "../src/layout.js";
 
@@ -27,14 +27,20 @@ const inbox: InboxSnapshot = {
   github: { ok: true },
 };
 
+/** Finish drawing, then tap a list row. */
+function openRow(model: Model, row: number): Model {
+  const drawn = reduce(model, { type: "shown", screen: model.screen, at: 0 }).model;
+  return reduce(drawn, { type: "input", input: { action: { do: "select", row }, source: "touch", at: 1 } }).model;
+}
+
 describe("glasses layout", () => {
   it("stays on the 576 by 288 canvas with one input capture", () => {
     let model = initialModel(Date.parse(inbox.asOf));
     model = reduce(model, { type: "paired" }).model;
     model = reduce(model, { type: "inbox", snapshot: inbox }).model;
     const pages = [pageFor(model)];
-    model = reduce(model, { type: "listSelect", index: 0 }).model;
-    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    model = openRow(model, 0);
+    model = openRow(model, 0);
     pages.push(pageFor(model));
 
     for (const page of pages) {
@@ -76,7 +82,7 @@ describe("glasses layout", () => {
     let model = initialModel(Date.parse(inbox.asOf));
     model = reduce(model, { type: "paired" }).model;
     model = reduce(model, { type: "inbox", snapshot: inbox }).model;
-    model = reduce(model, { type: "listSelect", index: 0 }).model;
+    model = openRow(model, 0);
     const list = pageFor(model);
     const boxes = rightPanelLayout(list, "Repo #7\nShow gates");
     expect(boxes.filter((box) => box.capture)).toHaveLength(1);
