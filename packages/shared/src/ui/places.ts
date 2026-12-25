@@ -77,7 +77,8 @@ function placeRows(world: World): Place[] {
   const failing = pulls(world).filter((pull) => pull.ci === "failing").length;
   const open = pulls(world).length;
   const moot = mootDirection(world);
-  const mootWaiting = moot?.waiting(world).length ?? 0;
+  // A direction may give one row for all its messages, so count the messages.
+  const mootWaiting = world.moot?.asks.length ?? 0;
   return [
     { id: "runs", label: "Runs", note: world.runs?.ok === false ? "not available" : `${all.length} active`, step: opens({ to: "runs" }) },
     {

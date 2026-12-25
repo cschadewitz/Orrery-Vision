@@ -189,6 +189,15 @@ describe.each(MOOT_DIRECTIONS.map((direction) => [direction.id, direction] as co
     expect(screen.sent).toHaveLength(1);
   });
 
+  it("drops an answer whose timer was frozen, such as by a locked phone", () => {
+    const screen = REACH[id]().pass(TIMING.afterMoveMs).tap().pass(TIMING.readMs + 100).tap();
+    const { token } = screen.timers.pop()!;
+    screen.world = { ...screen.world, now: screen.world.now + 60_000 };
+    screen.act({ do: "timer", token }, "touch");
+    expect(screen.sent).toEqual([]);
+    expect(screen.text).toContain("Too late. Not sent.");
+  });
+
   it("forgets an armed choice, and ignores a tap right after a swipe", () => {
     const screen = REACH[id]().pass(TIMING.afterMoveMs).tap().pass(TIMING.disarmMs + 10).tap().pass(TIMING.holdMs * 2);
     expect(screen.sent).toEqual([]);
@@ -336,6 +345,14 @@ describe("ask cards", () => {
     expect(screen.sent[0]).toMatchObject({ messageId: "wake" });
     expect(screen.text).toContain("Grok asks");
     screen.tap();
+    expect(screen.text).toContain("Grok asks");
+  });
+
+  it("goes on after a skipped card, also when Moot drops the answered one first", () => {
+    const screen = new Screen(by("ask-cards"), "weekly").tap().down().confirm();
+    const moot = screen.world.moot!;
+    screen.world = { ...screen.world, moot: { ...moot, asks: moot.asks.filter((item) => item.id !== "wake") } };
+    screen.tick().done();
     expect(screen.text).toContain("Grok asks");
   });
 

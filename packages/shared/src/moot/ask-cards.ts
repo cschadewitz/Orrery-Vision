@@ -42,6 +42,8 @@ interface Last {
   from: string;
   replyTo: string;
   reach: string;
+  /** When it was asked. Asks are in this order, so the next one can be found after this one is gone. */
+  at: string;
 }
 
 /** One ask at a time. After the last one comes a menu with updates and all threads. */
@@ -76,16 +78,16 @@ function showCard(state: AskCardsState, ask: MootAsk, note?: string, quietUntil?
   return { ...state, view: "card", card: newCard(ask.id, 0, note, quietUntil), last: lastOf(ask), note: undefined };
 }
 
-const lastOf = (ask: MootAsk): Last => ({ from: ask.from, replyTo: ask.replyTo, reach: reach(ask) });
+const lastOf = (ask: MootAsk): Last => ({ from: ask.from, replyTo: ask.replyTo, reach: reach(ask), at: ask.at });
 
 function toMenu(state: AskCardsState, note?: string): AskCardsState {
   return { ...state, view: "menu", card: undefined, menu: 0, note };
 }
 
-/** The ask that took the place of a handled one, or the menu when none is left. */
-function following(state: AskCardsState, world: World, index: number, note: string, quietUntil?: number): AskCardsState {
+/** The first ask after a handled one, else the first of all, or the menu when none is left. */
+function following(state: AskCardsState, world: World, after: string, note: string, quietUntil?: number): AskCardsState {
   const asks = openAsks(world, state.gone);
-  const next = asks[index] ?? asks[0];
+  const next = asks.find((ask) => ask.at >= after) ?? asks[0];
   return next ? showCard(state, next, note, quietUntil) : toMenu(state, note);
 }
 
@@ -115,7 +117,7 @@ function input(state: AskCardsState, event: Input, world: World): Step<AskCardsS
     if (action.do === "move") return { state: { ...state, note: undefined, menu: step(focus, action.dir, rows.length) } };
     if (action.do !== "select") return { state };
     const picked = rows[focus]?.id;
-    if (picked === "asks") return { state: following(state, world, 0, "") };
+    if (picked === "asks") return { state: following(state, world, "", "") };
     if (picked === "updates") return { state: { ...state, view: "updates", page: 0, note: undefined, shown: world.moot?.updates.map((update) => update.id) } };
     return { state: { ...state, view: "threads", row: 0, note: undefined } };
   }
@@ -178,7 +180,7 @@ function update(state: AskCardsState, world: World): Step<AskCardsState> {
     if (state.card.confirm.sending || !world.moot) return { state };
     const note = "That one was already handled.";
     if (state.view !== "card") return { state: { ...state, card: undefined } };
-    return { state: following({ ...state, card: undefined }, world, 0, note, world.now + TIMING.quietMs) };
+    return { state: following({ ...state, card: undefined }, world, state.last?.at ?? "", note, world.now + TIMING.quietMs) };
   }
   const card = cardUpdate(state.card, world, state.last?.reach, ask);
   if (card === state.card && state.last?.reach === reach(ask)) return { state };
@@ -196,11 +198,9 @@ const surface: Surface<AskCardsState> = {
   result(state, result, world) {
     if (!state.card?.confirm.sending) return { state: result.ok ? state : { ...state, note: result.detail ?? "That did not work." } };
     if (!result.ok) return { state: { ...state, card: cardFailed(state.card, result) } };
-    const before = openAsks(world, state.gone);
     const id = state.card.id;
-    const at = before.findIndex((ask) => ask.id === id);
     const note = sentNote(state.card, state.last);
-    return { state: following({ ...state, gone: [...state.gone, id].slice(-50) }, world, Math.max(0, at), note, world.now + TIMING.quietMs) };
+    return { state: following({ ...state, gone: [...state.gone, id].slice(-50) }, world, state.last?.at ?? "", note, world.now + TIMING.quietMs) };
   },
   page(state, world): Page {
     if (state.view === "card" && state.card) {

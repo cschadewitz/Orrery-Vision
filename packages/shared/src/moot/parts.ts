@@ -3,7 +3,7 @@ import { measureTextWrap } from "@evenrealities/pretext";
 import { LINE_HEIGHT, paginate } from "../pages.js";
 import { glassesText } from "../text.js";
 import { formatElapsed, oneLine } from "../text.js";
-import { confirmMove, confirmSelect, disarm, expire, isArmed, newConfirm, release, SEND_TIMER, TIMING, type Confirm } from "../ui/confirm.js";
+import { confirmMove, confirmSelect, confirmTurn, disarm, expire, isArmed, newConfirm, release, SEND_TIMER, TIMING, type Confirm } from "../ui/confirm.js";
 import { header, hint, INNER, MARK, optionRow, text } from "../ui/draw.js";
 import type { Box, Page, Result, UiEffect, Waiting, World } from "../ui/screen.js";
 import type { MootAsk, MootCommand, MootMessage, MootOpened } from "./protocol.js";
@@ -251,7 +251,7 @@ export function cardInput(card: Card, input: Input, world: World, ask: MootAsk, 
       const next = turn(page, action.dir, pageCount);
       // Going back to earlier text also goes back to the first choice, so nothing is picked out of sight.
       if (next !== page) return { card: { ...card, page: next, confirm: { focus: action.dir === "up" ? 0 : confirm.focus, movedAt: input.at } } };
-      if (page < pageCount - 1) return { card: { ...card, confirm: { ...disarm(confirm), movedAt: input.at } } };
+      if (page < pageCount - 1) return { card: { ...card, confirm: confirmTurn(confirm, input.at) } };
       const onlyPage = pageCount === 1;
       if (action.dir === "up" && !onlyPage) return { card };
       return { card: { ...card, page, confirm: confirmMove(confirm, action.dir, choices.length, input.at) } };
@@ -262,7 +262,7 @@ export function cardInput(card: Card, input: Input, world: World, ask: MootAsk, 
       if (!choice) return { card };
       if (!choice.reply && !choice.read) return confirm.held || confirm.sending ? { card } : { card, chose: choice.id };
       if (page < pageCount - 1) {
-        return { card: { ...card, page: page + 1, confirm: { ...disarm(confirm), movedAt: input.at } } };
+        return { card: { ...card, page: page + 1, confirm: confirmTurn(confirm, input.at) } };
       }
       if (world.moot && !world.moot.ok) return { card: { ...card, confirm: disarm(confirm, "Moot can't be reached. Nothing was sent.") } };
       const picked = confirmSelect(confirm, choice.id, input, world);
@@ -277,7 +277,7 @@ export function cardInput(card: Card, input: Input, world: World, ask: MootAsk, 
       if (action.token !== card.token) return { card };
       if (!world.online || world.moot?.ok === false) return { card: { ...card, token: undefined, confirm: disarm(confirm, "Connection lost. Nothing was sent.") } };
       if (card.reaches !== reach(ask)) return { card: { ...card, token: undefined, confirm: disarm(confirm, CHANGED) } };
-      const released = release(confirm);
+      const released = release(confirm, input.at);
       const choice = choices.find((item) => item.id === released.send);
       const next = { ...card, token: undefined, confirm: released.state };
       if (!choice) return { card: next };
