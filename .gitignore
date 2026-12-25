@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+*.local
+.env
+.env.*
+!.env.example
+!.env.development
+*.tsbuildinfo
+*.ehpk
+.DS_Store
+.evenhub/
+*.log
+services/bridge/data/
