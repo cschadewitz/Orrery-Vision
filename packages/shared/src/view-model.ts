@@ -1,5 +1,5 @@
 import { initialMic, micHint, micStory, type MicTestState } from "./audio.js";
-import { interpretHubEvent, type Gesture, type HubEventLike } from "./events.js";
+import { isTouch, type Input, type Shortcut } from "./input.js";
 import { visibleOptions } from "./options.js";
 import {
   bodyInner,
@@ -11,11 +11,21 @@ import {
 } from "./pages.js";
 import type { GateOptionView, InboxItem, InboxSnapshot, OrreryInboxItem, RunProgressItem, RunsSnapshot } from "./protocol.js";
 import { clampChars, formatElapsed, glassesText, oneLine } from "./text.js";
+import {
+  confirmMove,
+  confirmSelect,
+  confirmTurn,
+  disarm,
+  expire,
+  isArmed,
+  newConfirm,
+  release,
+  TIMING,
+  type Confirm,
+} from "./ui/confirm.js";
 
 export const LIST_ITEM_MAX = 64;
 export const LIST_MAX = 20;
-/** An armed gate choice is dropped after this long, so a later stray tap cannot send it. */
-export const ARM_EXPIRES_MS = 8000;
 
 export interface ChoiceChip {
   id: string;
@@ -41,11 +51,12 @@ export interface Model {
   stack: Screen[];
   inbox: InboxSnapshot | null;
   runs: RunsSnapshot | null;
-  pendingOptionId?: string;
-  /** When `pendingOptionId` was armed. */
-  armedAt?: number;
-  /** Highlighted choice on a gate. Swipe moves this. It is not a firmware list index. */
-  optionFocus: number;
+  /** Highlighted, armed and confirmed choice on a gate. */
+  confirm: Confirm;
+  /** When the drawing for the last input or screen change finished. Selects made before it are ignored. */
+  shownAt?: number;
+  /** Highlighted list row, once a keypad or voice has moved it. The glasses keep their own highlight for touch. */
+  rowFocus?: number;
   /** Body page when the story is taller than the text container. */
   pageIndex: number;
   status?: string;
@@ -60,13 +71,18 @@ export type Effect =
   | { type: "refresh" }
   | { type: "startPair" }
   | { type: "retry" }
+  /** Dispatch `sendTimer` after `ms`. */
+  | { type: "holdAnswer"; ms: number }
   | { type: "answer"; requestId: string; runId: string; optionId: string }
   | { type: "micToggle" }
   | { type: "micSwitch" }
   | { type: "micStop" };
 
 export type ModelEvent =
-  | Gesture
+  | { type: "input"; input: Input }
+  /** A drawing finished. Send it after the first draw that follows an input or a screen change. */
+  | { type: "shown"; screen: Screen; at: number }
+  | { type: "sendTimer"; at: number }
   | { type: "inbox"; snapshot: InboxSnapshot }
   | { type: "runs"; snapshot: RunsSnapshot }
   | { type: "paired" }
@@ -104,7 +120,7 @@ export function initialModel(now: number): Model {
     stack: [],
     inbox: null,
     runs: null,
-    optionFocus: 0,
+    confirm: newConfirm(),
     pageIndex: 0,
     busy: false,
     now,
@@ -113,35 +129,20 @@ export function initialModel(now: number): Model {
 }
 
 export function reduce(model: Model, event: ModelEvent): Reduction {
+  const next = step(model, event);
+  // A new screen has not been drawn yet, however it was opened.
+  if (next.model.screen === model.screen || next.model.shownAt === undefined) return next;
+  return { ...next, model: { ...next.model, shownAt: undefined } };
+}
+
+function step(model: Model, event: ModelEvent): Reduction {
   switch (event.type) {
-    case "doubleTap":
-      if (model.stack.length === 0) return { model, effects: [{ type: "exit" }] };
-      return {
-        model: { ...pop(model), status: undefined },
-        effects: model.screen.name === "mictest" ? [{ type: "micStop" }] : [],
-      };
-    case "foreground": {
-      const next = model.busy || !model.pendingOptionId ? model : disarm(model);
-      return { model: next, effects: model.paired ? [{ type: "refresh" }] : [] };
-    }
-    case "longPress":
-      if (model.paired) return { model, effects: [{ type: "refresh" }] };
-      if (model.screen.name === "pair") return { model, effects: [{ type: "startPair" }] };
-      return { model, effects: [] };
-    case "tap":
-      if (model.screen.name === "mictest") return { model, effects: [{ type: "micToggle" }] };
-      if (model.screen.name === "message" && model.screen.retry) {
-        return {
-          model: { ...model, screen: { name: "booting" }, status: undefined, busy: false },
-          effects: [{ type: "retry" }],
-        };
-      }
-      return tapChoice(model, event.at ?? model.now);
-    case "scroll":
-      if (model.screen.name === "mictest") return { model, effects: [{ type: "micSwitch" }] };
-      return scroll(model, event.direction);
-    case "listSelect":
-      return select(model, event.index);
+    case "input":
+      return applyInput(model, event.input);
+    case "shown":
+      return { model: event.screen === model.screen ? { ...model, shownAt: event.at } : model, effects: [] };
+    case "sendTimer":
+      return sendHeld(model, event.at);
     case "inbox":
       return applyInbox(model, event.snapshot);
     case "runs":
@@ -173,7 +174,7 @@ export function reduce(model: Model, event: ModelEvent): Reduction {
           screen: { name: "pair" },
           stack: [],
           pairCode: undefined,
-          pendingOptionId: undefined,
+          confirm: newConfirm(),
           busy: false,
           status: undefined,
         },
@@ -184,18 +185,18 @@ export function reduce(model: Model, event: ModelEvent): Reduction {
     case "answerResult": {
       if (!event.ok) {
         return {
-          model: { ...model, busy: false, pendingOptionId: undefined, status: event.detail ?? "Answer failed" },
+          model: { ...model, busy: false, confirm: { focus: model.confirm.focus }, status: event.detail ?? "Answer failed" },
           effects: [],
         };
       }
       const after = model.screen.name === "gate" ? pop(model) : model;
       return {
-        model: { ...after, busy: false, pendingOptionId: undefined, status: event.detail ? `Answered. ${event.detail}` : "Answered" },
+        model: { ...after, busy: false, confirm: newConfirm(), status: event.detail ? `Answered. ${event.detail}` : "Answered" },
         effects: [{ type: "refresh" }],
       };
     }
     case "clock":
-      return { model: expireArmed({ ...model, now: event.now }), effects: [] };
+      return { model: { ...model, now: event.now, confirm: expire(model.confirm, event.now) }, effects: [] };
     case "openMicTest":
       if (!model.paired || model.screen.name === "mictest") return { model, effects: [] };
       return go(model, { name: "mictest" });
@@ -235,11 +236,11 @@ export function pageFor(model: Model): PageModel {
         join(model.screen.retry ? "Tap to retry." : "", root ? "Double-tap exits." : "Double-tap back."),
       );
     case "landing":
-      return menuPage(root, "landing", landingText(model), ["Inbox", "Agent runs", "Mic test"], [true, true, true]);
+      return markRow(menuPage(root, "landing", landingText(model), ["Inbox", "Agent runs", "Mic test"], [true, true, true]), model);
     case "inbox":
-      return listPage(root, "menu", inboxText(model), inboxEntries(model.inbox));
+      return markRow(listPage(root, "menu", inboxText(model), inboxEntries(model.inbox)), model);
     case "runs":
-      return listPage(root, "menu", runsText(model), runEntries(model.runs));
+      return markRow(listPage(root, "menu", runsText(model), runEntries(model.runs)), model);
     case "gate":
       return gatePage(model, root);
     case "pr":
@@ -253,9 +254,86 @@ export function pageFor(model: Model): PageModel {
   }
 }
 
-export function gestureEvent(event: HubEventLike, at: number): ModelEvent | null {
-  const gesture = interpretHubEvent(event);
-  return gesture?.type === "tap" ? { ...gesture, at } : gesture;
+function applyInput(model: Model, input: Input): Reduction {
+  const { action } = input;
+  switch (action.do) {
+    case "back":
+      return goBack(model);
+    case "move":
+      if (model.screen.name === "mictest") return { model, effects: [{ type: "micSwitch" }] };
+      return move(model, action.dir, input);
+    case "select":
+      // Made for whatever was on the glasses before this screen was drawn.
+      if (model.shownAt === undefined || input.at < model.shownAt) return { model, effects: [] };
+      if (action.row !== undefined) return select(model, action.row);
+      return press(model, input);
+    case "pause":
+      return { model: dropArmed(model), effects: model.paired ? [{ type: "refresh" }] : [] };
+    case "talk":
+      // Hold refreshes until voice answers exist.
+      return action.phase === "start" ? shortcut(dropArmed(model), "refresh") : { model, effects: [] };
+    case "shortcut":
+      return shortcut(dropArmed(model), action.id);
+    default:
+      return { model, effects: [] };
+  }
+}
+
+function dropArmed(model: Model): Model {
+  return isArmed(model.confirm) ? { ...model, confirm: disarm(model.confirm), status: undefined } : model;
+}
+
+function goBack(model: Model): Reduction {
+  if (model.stack.length === 0) return { model, effects: [{ type: "exit" }] };
+  return {
+    model: { ...pop(model), status: model.confirm.held ? "Not sent." : undefined },
+    effects: leaving(model),
+  };
+}
+
+function leaving(model: Model): Effect[] {
+  return model.screen.name === "mictest" ? [{ type: "micStop" }] : [];
+}
+
+function press(model: Model, input: Input): Reduction {
+  if (model.screen.name === "mictest") return { model, effects: [{ type: "micToggle" }] };
+  if (model.screen.name === "message" && model.screen.retry) {
+    return {
+      model: { ...model, screen: { name: "booting" }, status: undefined, busy: false },
+      effects: [{ type: "retry" }],
+    };
+  }
+  if (model.screen.name === "gate") return pressChoice(model, input);
+  // The glasses report the row for a touch on a list, so a touch without one is not for the list.
+  if (isTouch(input.source) || !pageFor(model).listItems) return { model, effects: [] };
+  if (model.rowFocus === undefined) return { model: { ...model, rowFocus: 0 }, effects: [] };
+  return select(model, model.rowFocus);
+}
+
+function shortcut(model: Model, id: Shortcut): Reduction {
+  if (model.busy) return { model, effects: [] };
+  if (!model.paired) {
+    return { model, effects: id === "refresh" && model.screen.name === "pair" ? [{ type: "startPair" }] : [] };
+  }
+  if (id === "refresh") return { model, effects: [{ type: "refresh" }] };
+  if (id === "orrery") return jump(model, [{ name: "landing" }], { name: "inbox" });
+  if (id === "next-waiting") {
+    const waiting = model.inbox?.items.filter((item) => item.kind === "orrery") ?? [];
+    if (waiting.length === 0) return { model: { ...model, status: "Nothing is waiting." }, effects: [] };
+    const here = model.screen.name === "gate" ? model.screen.id : undefined;
+    const next = waiting[(waiting.findIndex((item) => item.id === here) + 1) % waiting.length]!;
+    return jump(model, [{ name: "landing" }, { name: "inbox" }], { name: "gate", id: next.id });
+  }
+  return { model, effects: [] };
+}
+
+/** Go straight to a screen, with the stack it would have had if opened by hand. */
+function jump(model: Model, stack: Screen[], screen: Screen): Reduction {
+  return { model: { ...model, ...freshScreen(), stack, screen }, effects: leaving(model) };
+}
+
+function freshScreen(): Pick<Model, "confirm" | "rowFocus" | "pageIndex" | "status"> {
+  return { confirm: newConfirm(), rowFocus: undefined, pageIndex: 0, status: undefined };
 }
 
 function select(model: Model, index: number): Reduction {
@@ -286,60 +364,57 @@ function select(model: Model, index: number): Reduction {
   return { model, effects: [] };
 }
 
-/** Timers can freeze while the phone is locked, so the tap's own time decides, not the last clock tick. */
-function armExpired(model: Model, at: number): boolean {
-  if (model.armedAt === undefined) return true;
-  const age = at - model.armedAt;
-  return age < 0 || age >= ARM_EXPIRES_MS;
-}
-
-function disarm(model: Model, status?: string): Model {
-  return { ...model, pendingOptionId: undefined, armedAt: undefined, status };
-}
-
-function expireArmed(model: Model): Model {
-  if (model.busy || !model.pendingOptionId || !armExpired(model, model.now)) return model;
-  return disarm(model, "Timed out. Tap to pick again.");
-}
-
-function tapChoice(model: Model, at: number): Reduction {
-  if (model.busy || model.screen.name !== "gate") return { model, effects: [] };
-  const gate = gateOf(model);
-  if (!gate || !gate.answerable) return { model, effects: [] };
-  const options = shownOptions(gate);
-  const option = options[Math.min(model.optionFocus, Math.max(0, options.length - 1))];
-  if (!option) return { model, effects: [] };
-  if (model.pendingOptionId === option.id && !armExpired(model, at)) {
-    return {
-      model: { ...model, busy: true, status: "Sending" },
-      effects: [{ type: "answer", requestId: gate.id, runId: gate.runId, optionId: option.id }],
-    };
-  }
-  const status = option.destructive ? "Destructive. Tap again." : "Tap again to confirm.";
-  return { model: { ...model, pendingOptionId: option.id, armedAt: at, status }, effects: [] };
-}
-
-function scroll(model: Model, direction: "up" | "down"): Reduction {
+function pressChoice(model: Model, input: Input): Reduction {
   if (model.busy) return { model, effects: [] };
+  const option = focusedOption(model);
+  if (!option) return { model, effects: [] };
+  const next = confirmSelect(model.confirm, option.id, input, { online: model.paired, shownAt: model.shownAt });
+  return {
+    model: next.state === model.confirm ? model : { ...model, confirm: next.state, status: undefined },
+    effects: next.hold ? [{ type: "holdAnswer", ms: TIMING.holdMs }] : [],
+  };
+}
+
+function sendHeld(model: Model, at: number): Reduction {
+  const gate = gateOf(model);
+  if (!gate) return { model, effects: [] };
+  const { state, send } = release(model.confirm, at);
+  if (!send) return { model: { ...model, confirm: state }, effects: [] };
+  return {
+    model: { ...model, confirm: state, busy: true },
+    effects: [{ type: "answer", requestId: gate.id, runId: gate.runId, optionId: send }],
+  };
+}
+
+function focusedOption(model: Model): GateOptionView | undefined {
+  const gate = gateOf(model);
+  if (!gate?.answerable) return undefined;
+  const options = shownOptions(gate);
+  return options[Math.min(model.confirm.focus, Math.max(0, options.length - 1))];
+}
+
+function move(model: Model, direction: "up" | "down", input: Input): Reduction {
+  if (model.busy || model.confirm.held) return { model, effects: [] };
   const page = pageFor(model);
+  if (page.listItems) {
+    // The glasses move their own highlight for touch.
+    if (isTouch(input.source)) return { model, effects: [] };
+    const count = page.listItems.length;
+    const delta = direction === "down" ? 1 : -1;
+    const rowFocus = model.rowFocus === undefined ? 0 : (Math.min(model.rowFocus, count - 1) + delta + count) % count;
+    return { model: { ...model, rowFocus }, effects: [] };
+  }
   const index = Math.min(model.pageIndex, Math.max(0, page.pageCount - 1));
-  if (page.choices && page.choices.length > 0) {
-    const last = page.pageCount - 1;
-    if (direction === "down" && index < last) return { model: { ...model, pageIndex: index + 1 }, effects: [] };
-    if (direction === "up" && index > 0) return { model: { ...model, pageIndex: index - 1 }, effects: [] };
-    const count = page.choices.length;
-    const focus = Math.min(model.optionFocus, count - 1);
-    const next = direction === "down" ? (focus + 1) % count : (focus - 1 + count) % count;
+  const turned = index + (direction === "down" ? 1 : -1);
+  if (turned >= 0 && turned < page.pageCount) {
     return {
-      model: { ...model, optionFocus: next, pageIndex: index, pendingOptionId: undefined, status: undefined },
+      model: { ...model, pageIndex: turned, confirm: confirmTurn(model.confirm, input.at), status: undefined },
       effects: [],
     };
   }
-  if (page.pageCount > 1) {
-    if (direction === "down" && index < page.pageCount - 1) return { model: { ...model, pageIndex: index + 1 }, effects: [] };
-    if (direction === "up" && index > 0) return { model: { ...model, pageIndex: index - 1 }, effects: [] };
-  }
-  return { model, effects: [] };
+  if (!page.choices?.length) return { model, effects: [] };
+  const confirm = confirmMove(model.confirm, direction, page.choices.length, input.at);
+  return { model: { ...model, confirm, pageIndex: index, status: undefined }, effects: [] };
 }
 
 function applyInbox(model: Model, snapshot: InboxSnapshot): Reduction {
@@ -349,23 +424,28 @@ function applyInbox(model: Model, snapshot: InboxSnapshot): Reduction {
     const still = snapshot.items.find((item) => item.kind === "orrery" && item.id === id);
     if (!still || still.kind !== "orrery") {
       next = { ...pop(next), status: "Settled" };
-    } else if (next.pendingOptionId && !shownOptions(still).some((option) => option.id === next.pendingOptionId)) {
-      next = { ...next, pendingOptionId: undefined };
+    } else if (!next.busy && isArmed(next.confirm) && !sameAsk(gateOf(model), still)) {
+      next = { ...next, confirm: disarm(next.confirm, "The ask changed. Pick again.") };
     }
   }
   return { model: next, effects: [] };
+}
+
+/** Whether what the person read before arming is still what they would answer. */
+function sameAsk(before: OrreryInboxItem | undefined, after: OrreryInboxItem): boolean {
+  if (!before) return false;
+  const read = (item: OrreryInboxItem) =>
+    JSON.stringify([item.runId, item.question, item.answerable, item.options.map((option) => [option.id, option.label, option.destructive])]);
+  return read(before) === read(after);
 }
 
 function go(model: Model, screen: Screen): Reduction {
   return {
     model: {
       ...model,
+      ...freshScreen(),
       stack: [...model.stack, model.screen],
       screen,
-      pendingOptionId: undefined,
-      status: undefined,
-      optionFocus: 0,
-      pageIndex: 0,
     },
     effects: [],
   };
@@ -374,7 +454,7 @@ function go(model: Model, screen: Screen): Reduction {
 function pop(model: Model): Model {
   const stack = model.stack.slice();
   const screen = stack.pop() ?? (model.paired ? { name: "landing" as const } : { name: "pair" as const });
-  return { ...model, stack, screen, pendingOptionId: undefined, optionFocus: 0, pageIndex: 0 };
+  return { ...model, ...freshScreen(), status: model.status, stack, screen };
 }
 
 function textPage(model: Model, root: boolean, rebuildKey: string, story: string, hint = ""): PageModel {
@@ -405,6 +485,17 @@ function menuPage(root: boolean, rebuildKey: string, text: string, items: string
     choices: null,
     pageCount: 1,
     pageIndex: 0,
+  };
+}
+
+/** Show the row a keypad or voice is on. The glasses give no way to move their own highlight. */
+function markRow(page: PageModel, model: Model): PageModel {
+  if (model.rowFocus === undefined || !page.listItems?.length) return page;
+  const focus = Math.min(model.rowFocus, page.listItems.length - 1);
+  return {
+    ...page,
+    rebuildKey: `${page.rebuildKey}:row${focus}`,
+    listItems: page.listItems.map((label, index) => (index === focus ? clampChars(rowLabel(`▶ ${label}`), LIST_ITEM_MAX) : label)),
   };
 }
 
@@ -470,7 +561,7 @@ function gatePage(model: Model, root: boolean): PageModel {
     return textPage(model, root, `gate:${gate.id}:blocked`, blockedStory(gate), "Double-tap back.");
   }
   const options = shownOptions(gate);
-  const focus = options.length === 0 ? 0 : Math.min(model.optionFocus, options.length - 1);
+  const focus = options.length === 0 ? 0 : Math.min(model.confirm.focus, options.length - 1);
   const inner = bodyInner(true);
   const extra = visibleOptions(gate.options).length - options.length;
   const pages = composePages(gateStory(gate, extra), (index, count) => choiceHint(model, index, count), inner.width, inner.height);
@@ -514,6 +605,10 @@ function runsText(model: Model): string {
 }
 
 function choiceHint(model: Model, pageIndex: number, pageCount: number): string {
+  const { armed, held, sending, note } = model.confirm;
+  if (held || sending) return "Sending";
+  if (armed) return focusedOption(model)?.destructive ? "Destructive. Tap again." : "Tap again to confirm.";
+  if (note) return note;
   if (model.status) return model.status;
   if (pageCount > 1 && pageIndex < pageCount - 1) return "Down for more.";
   if (pageCount > 1) return "Down moves option. Up for text.";

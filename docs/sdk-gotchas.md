@@ -19,7 +19,7 @@ Limits that the layout tests pin:
 
 ## Taps
 
-A single tap arrives with `eventType` omitted, because `CLICK_EVENT` is protobuf zero. `interpretHubEvent` defaults that zero only after it has seen a `sysEvent` or `listEvent`. Defaulting `event.sysEvent?.eventType` would treat unrelated events as taps.
+A single tap arrives with `eventType` omitted, because `CLICK_EVENT` is protobuf zero. `toInput` defaults that zero only after it has seen a `sysEvent` or `listEvent`. Defaulting `event.sysEvent?.eventType` would treat unrelated events as taps.
 
 List swipes move the firmware highlight and do not emit one event per row. A tap on the focused row arrives as `listEvent`. On a gate the body captures input, so a swipe arrives as `textEvent` `SCROLL_TOP_EVENT` or `SCROLL_BOTTOM_EVENT` and moves the choice highlight (or turns the page when the question does not fit). A double tap, including on a list, arrives as `sysEvent`. On the root page (landing, pairing, or a failed boot) a double tap calls `shutDownPageContainer(1)`, which is the system exit dialog. Anywhere else, a double tap pops the screen.
 

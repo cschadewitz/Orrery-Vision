@@ -1,6 +1,5 @@
 import { AudioInputSource, waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
 import {
-  gestureEvent,
   initialModel,
   motionFromSearch,
   pageFor,
@@ -14,6 +13,7 @@ import {
   type Screen,
 } from "@orrery-vision/shared";
 import { CANVAS_HEIGHT, layoutFor, PANEL_BORDER, PANEL_PAD, panelInnerWidth, rightPanelLayout, type LayoutBox } from "./layout.js";
+import { attachInputs } from "./inputs.js";
 import { createPainter } from "./render.js";
 import { playTransition } from "./transition.js";
 import { mountClipPanel } from "./clips.js";
@@ -37,7 +37,10 @@ let bridgeToken = "";
 let presenting = false;
 let skipMotion = false;
 let presentAgain = false;
-let pendingGesture: ModelEvent | null = null;
+/** Inputs that arrived while drawing, in order. */
+let waiting: ModelEvent[] = [];
+/** The drawing that answers the last input has not finished yet. */
+let awaitingShown = true;
 let shownScreen: Screen = model.screen;
 let shownPage: PageModel = pageFor(model);
 /** List left in place under a right-hand detail panel. */
@@ -76,12 +79,12 @@ const mic = createMicController({
 });
 
 hub.onEvenHubEvent((event) => {
-  const gesture = gestureEvent(event, Date.now());
-  if (gesture) dispatch(gesture);
   if (event.audioEvent) {
     mic.ingest({ pcm: event.audioEvent.audioPcm, source: event.audioEvent.source, role: event.audioEvent.speakerRole });
   }
 });
+
+attachInputs({ hub, page: window }, (input) => dispatch({ type: "input", input }));
 
 setInterval(() => dispatch({ type: "clock", now: Date.now() }), 1000);
 setInterval(() => void clips?.reload(), 5000);
@@ -112,26 +115,35 @@ async function boot(): Promise<void> {
 }
 
 function dispatch(event: ModelEvent): void {
-  if (presenting && isGesture(event)) {
+  // The send timer waits its turn too, so a "back" made before it still cancels the answer.
+  if (presenting && (event.type === "input" || event.type === "sendTimer")) {
     skipMotion = true;
-    pendingGesture = event;
+    waiting.push(event);
     return;
   }
   if (presenting) {
-    const next = reduce(model, event);
-    model = next.model;
-    for (const effect of next.effects) void runEffect(effect);
+    apply(event);
     presentAgain = true;
     return;
   }
-  commit(event);
+  commit([event]);
 }
 
-function commit(event: ModelEvent): void {
+function commit(events: ModelEvent[]): void {
+  const effects = events.flatMap(reduceInto);
+  void present();
+  for (const effect of effects) void runEffect(effect);
+}
+
+function apply(event: ModelEvent): void {
+  for (const effect of reduceInto(event)) void runEffect(effect);
+}
+
+function reduceInto(event: ModelEvent): Effect[] {
   const next = reduce(model, event);
   model = next.model;
-  void present();
-  for (const effect of next.effects) void runEffect(effect);
+  if (event.type === "input") awaitingShown = true;
+  return next.effects;
 }
 
 async function present(): Promise<void> {
@@ -160,6 +172,7 @@ async function present(): Promise<void> {
         paint: (boxes, key) => paint(boxes, key, frameText(boxes)),
       });
     }
+    const drawing = model.screen;
     if (detailIsRight(model.screen.name) && covered?.listItems) {
       const view = rightView(pageFor(model), covered);
       await paint(view.boxes, view.key, pageFor(model).text);
@@ -168,18 +181,21 @@ async function present(): Promise<void> {
       const page = pageFor(model);
       await paint(layoutFor(page), page.rebuildKey, page.text);
     }
+    if (awaitingShown || model.shownAt === undefined) {
+      model = reduce(model, { type: "shown", screen: drawing, at: Date.now() }).model;
+      awaitingShown = model.shownAt === undefined;
+    }
     shownScreen = model.screen;
     shownPage = pageFor(model);
   } finally {
     presenting = false;
-    const gesture = pendingGesture;
-    pendingGesture = null;
+    const events = waiting;
+    waiting = [];
     skipMotion = false;
-    if (gesture) {
+    if (events.length > 0) {
       presentAgain = false;
-      commit(gesture);
-    }
-    else if (presentAgain) {
+      commit(events);
+    } else if (presentAgain) {
       presentAgain = false;
       void present();
     }
@@ -209,10 +225,6 @@ async function paint(boxes: LayoutBox[], key: string, statusText: string): Promi
   if (status) status.textContent = statusText;
 }
 
-function isGesture(event: ModelEvent): boolean {
-  return event.type === "tap" || event.type === "doubleTap" || event.type === "longPress" || event.type === "listSelect" || event.type === "scroll";
-}
-
 function storedMotion(): string | null {
   try {
     return localStorage.getItem(MOTION_KEY);
@@ -228,6 +240,10 @@ async function runEffect(effect: Effect): Promise<void> {
   }
   if (effect.type === "refresh" || effect.type === "retry") {
     await refresh();
+    return;
+  }
+  if (effect.type === "holdAnswer") {
+    setTimeout(() => dispatch({ type: "sendTimer", at: Date.now() }), effect.ms);
     return;
   }
   if (effect.type === "startPair") {

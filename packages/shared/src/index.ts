@@ -6,3 +6,7 @@ export * from "./options.js";
 export * from "./events.js";
 export * from "./view-model.js";
 export * from "./motion.js";
+export * from "./input.js";
+export * from "./keypad.js";
+export * from "./voice.js";
+export * from "./ui/confirm.js";

@@ -83,6 +83,12 @@ Remove it when you are done: `Remove-NetFirewallRule -DisplayName "Orrery Vision
 | Double tap | System exit dialog | Back |
 | Long press | Refresh | Refresh |
 
+The ring and both temples send the same gestures. What each one means is set in `TOUCH` in `packages/shared/src/input.ts`.
+
+A gate takes two taps. The first arms the highlighted choice and the second confirms it. The answer goes out 1.3 seconds later, and going back or opening the glasses' menu in that time cancels it. Taps within 1.5 seconds of a swipe are ignored, and an armed choice is dropped after 8 seconds.
+
+A Bluetooth keypad or keyboard paired with the phone also works while the phone is unlocked with the app open. The letters are `u` up, `d` down, `s` select, `b` back, `n` next waiting, `o` Orrery and `r` refresh. They are set in `packages/shared/src/keypad.ts`.
+
 A single tap is delivered with no `eventType`. The app treats a missing type as a click only when a system or list event is actually present. On **Mic test**, swipe switches Glasses and Phone, tap starts or stops the clip, and double-tap goes back.
 
 ## Transitions
