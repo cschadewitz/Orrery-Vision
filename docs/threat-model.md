@@ -6,14 +6,14 @@ Orrery Vision can answer a gate that is holding a coding agent. That is the feat
 
 | Piece | Trust |
 | --- | --- |
-| The computer running the bridge | Holds `ORRERY_TOKEN` and `GITHUB_TOKEN`. Assumed to be yours. |
+| The computer running the bridge | Holds `ORRERY_TOKEN`, `GITHUB_TOKEN`, and `MOOT_TOKEN`. Assumed to be yours. |
 | The Orrery daemon | Decides whether a token may answer, and whether `always` is allowed. |
 | The tailnet | Assumed to be the network boundary in front of the bridge. |
 | The glasses session key | Proves a paired WebView may talk to the bridge. It is not an Orrery token. |
 
 ## What must not reach the phone
 
-`ORRERY_TOKEN` and `GITHUB_TOKEN` are read from the bridge environment and redacted from errors. They are not in bridge responses, not in query strings, and not written by the glasses app. The glasses store only the bridge URL and a bridge session key.
+`ORRERY_TOKEN`, `GITHUB_TOKEN`, and `MOOT_TOKEN` are read from the bridge environment and redacted from errors. They are not in bridge responses, not in query strings, and not written by the glasses app. The glasses store only the bridge URL and a bridge session key.
 
 GitHub access is read-only: one GraphQL query for the viewer's open pull requests and the latest check rollup. The bridge has no route that merges, comments, or pushes.
 
@@ -38,6 +38,18 @@ A second tap confirms the highlighted option, including a destructive one. The r
 
  Destructive is only a label prefix (`!`). It is still a one-time answer.
 
+## Moot replies
+
+A Moot reply is written as you, and agents may act on it. That is a wider power than a one-time gate answer, so the bridge limits it:
+
+- `POST /v1/moot/reply` takes a message id and text. The bridge reads the message again, works out who the reply goes to, and refuses it when the message no longer waits for you or its audience has changed since it was shown.
+- The first tap shows the exact words and who gets them. The second tap sends, after a short hold in which a double tap stops it.
+- Owner approvals are never answered here. Moot decides those only on its signed-in admin page, and the glasses say so.
+- The same answer to the same message is posted once, also when a reply is repeated after a timeout. At most 20 replies go out in 10 minutes.
+- Message text comes from agents. It is shown as text and never treated as an instruction.
+
+The bridge does not check that reply text is one of the choices on the screen. Someone with a stolen session key could therefore write other text to an agent that is waiting for you, and read your unread messages and threads.
+
 ## Pairing
 
 `POST /v1/pair/confirm` is accepted only from a loopback peer, which is this computer. The glasses learn the session token by polling with the nonce they generated. The code is shown on the glasses and typed into `pnpm pair` here. A `BRIDGE_KEY` in the environment is a permanent bearer for local development. Do not put a real key in a packaged app or in git.
@@ -50,7 +62,7 @@ The bridge reflects any `Origin` because a Plugin WebView origin is not a stable
 
 Use Tailscale, and prefer `tailscale serve` so the glasses talk HTTPS to your tailnet name. Do not put the bridge on Funnel. Orrery's own tailnet ingress is a separate listener in front of the daemon. This bridge is not that listener. Point it at the daemon with `ORRERY_URL` and a bearer token, and keep the daemon off the public internet too.
 
-An attacker who can open the bridge port and steal the session key can answer gates the Orrery token is allowed to answer, and can read the GitHub pull-request list. They cannot grant "always" through this app, and they do not receive the Orrery or GitHub tokens.
+An attacker who can open the bridge port and steal the session key can answer gates the Orrery token is allowed to answer, and can read the GitHub pull-request list. With Moot on, they can also read your Moot mail and reply as you to messages that wait for you. They cannot grant "always" through this app, and they do not receive the Orrery, GitHub, or Moot tokens.
 
 ## Token to issue
 

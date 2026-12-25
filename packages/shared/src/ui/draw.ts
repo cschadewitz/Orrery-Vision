@@ -5,7 +5,15 @@ import type { Box, Level, Page, World } from "./screen.js";
 
 /** Text drawn at x 0 loses its first pixel column, so everything sits in from the edge. */
 export const INSET = 8;
-export const INNER = CANVAS_WIDTH - 2 * INSET;
+/** A full-width box. */
+const BOX_W = CANVAS_WIDTH - 2 * INSET;
+/**
+ * The glasses wrap a long line a few pixels earlier than `measureTextWrap` says (seen in Even's
+ * simulator at 558 of 560). Text fitted to the full box can grow a hidden extra line, so fit to this.
+ */
+const SLACK = 8;
+/** The width to fit text to in a full-width box. */
+export const INNER = BOX_W - SLACK;
 /** Where the hint line goes. */
 export const HINT_Y = 258;
 
@@ -27,10 +35,10 @@ export interface TextOptions {
 
 /** A text box as tall as its text, unless `h` says otherwise. */
 export function text(name: string, y: number, value: string, options: TextOptions = {}): Box {
-  const w = options.w ?? INNER;
+  const w = options.w ?? BOX_W;
   const edge = 2 * ((options.pad ?? 0) + (options.border ?? 0));
   const clean = glassesText(value);
-  const lines = Math.max(1, measureTextWrap(clean, w - edge).lineCount);
+  const lines = Math.max(1, measureTextWrap(clean, w - edge - SLACK).lineCount);
   return {
     name,
     kind: "text",
@@ -99,8 +107,13 @@ export function windowStart(count: number, focus: number, size: number): number 
 
 /** Side by side options in one box, so moving the arrow is a single flicker-free update. */
 export function optionRow(labels: readonly string[], focus: number, px = INNER): string {
+  const gap = "\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0";
+  const row = (texts: readonly string[]) => texts.map((label, index) => (index === focus ? `${MARK.cursor} ` : NO_CURSOR) + label).join(gap);
+  const whole = labels.map(oneLine);
+  // Cut labels only when the row is really too long.
+  if (measureTextWrap(row(whole), px).lineCount <= 1) return row(whole);
   const room = Math.floor((px - (labels.length - 1) * 30) / Math.max(1, labels.length));
-  return labels.map((label, index) => (index === focus ? `${MARK.cursor} ` : NO_CURSOR) + pxTruncate(oneLine(label), Math.max(40, room - 26))).join("\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0");
+  return row(whole.map((label) => pxTruncate(label, Math.max(40, room - 26))));
 }
 
 export const page = (...boxes: Box[]): Page => ({ boxes });

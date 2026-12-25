@@ -1,18 +1,10 @@
+import { askCards } from "./moot/ask-cards.js";
+import { byAgent } from "./moot/by-agent.js";
+import { mailbox } from "./moot/mailbox.js";
+import { oneInbox } from "./moot/one-inbox.js";
 import type { MootDirection } from "./ui/screen.js";
 
-/**
- * Placeholder. The Moot work replaces this file with the real snapshot, commands and directions.
- * The shell only needs the names exported here.
- */
-export interface MootSnapshot {
-  asOf: string;
-  ok: boolean;
-  error?: string;
-}
+export * from "./moot/protocol.js";
 
-/** Carried by the `moot` effect to the app, which sends it to the bridge. */
-export interface MootCommand {
-  type: string;
-}
-
-export const MOOT_DIRECTIONS: readonly MootDirection[] = [];
+/** Every way to show Moot. The first one is the default. */
+export const MOOT_DIRECTIONS: readonly MootDirection[] = [askCards, oneInbox, mailbox, byAgent];

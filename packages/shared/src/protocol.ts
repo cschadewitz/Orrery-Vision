@@ -1,5 +1,7 @@
 /** Messages between the glasses Plugin and the bridge. Version 1. */
 
+import type { MootSnapshot } from "./moot/protocol.js";
+
 export const BRIDGE_PROTOCOL = 1;
 
 export type InputKind = "decision" | "permission" | "question";
@@ -135,6 +137,7 @@ export interface AnswerResponse {
 export type BridgeServerMessage =
   | { type: "hello"; protocol: number }
   | { type: "inbox"; snapshot: InboxSnapshot }
-  | { type: "runs"; snapshot: RunsSnapshot };
+  | { type: "runs"; snapshot: RunsSnapshot }
+  | { type: "moot"; snapshot: MootSnapshot };
 
 export type BridgeClientMessage = { type: "auth"; token: string } | { type: "refresh" };
