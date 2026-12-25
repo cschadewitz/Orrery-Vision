@@ -1,6 +1,7 @@
-import { isAlwaysOption } from "@orrery-vision/shared";
+import { isAlwaysOption, type StepMark } from "@orrery-vision/shared";
 import { z } from "zod";
 import WebSocket from "ws";
+import { RunStepsSchema, stepMarks, WorkflowSchema, type RunSteps, type Workflow } from "./steps.js";
 
 /** What the bridge keeps from an Orrery open input. Extra daemon fields are ignored. */
 export interface NormalizedInput {
@@ -35,6 +36,7 @@ export interface NormalizedRun {
   createdAt?: string;
   waitingOn?: string;
   agentId?: string;
+  steps?: StepMark[];
 }
 
 export interface AnswerCommand {
@@ -112,6 +114,9 @@ const RunsResultSchema = z.object({
   asOf: z.string().optional(),
 });
 
+/** Steps are read again after this long even if no notification arrived. */
+const STEPS_MAX_AGE_MS = 60_000;
+
 const ACTIVE = new Set(["running", "waiting", "blocked", "held", "stale"]);
 
 export function normalizeInputs(result: unknown, asOfFallback: string): { inputs: NormalizedInput[]; waiting: number; asOf: string } {
@@ -168,6 +173,40 @@ export function answerableInput(input: NormalizedInput): { ok: true } | { ok: fa
 export function createLiveOrreryClient(url: string, token: string, secrets: string[]): OrreryClient {
   const rpcUrl = `${url}/rpc`;
   let nextId = 1;
+  /** Steps change only when Orrery says so, so they are kept between refreshes. */
+  const stepCache = new Map<string, { steps: RunSteps; at: number }>();
+  const workflows = new Map<string, Promise<Workflow | undefined>>();
+
+  async function stepsOf(runId: string, now: number): Promise<StepMark[] | undefined> {
+    let entry = stepCache.get(runId);
+    if (!entry || now - entry.at > STEPS_MAX_AGE_MS) {
+      entry = { steps: RunStepsSchema.parse(await rpc("runs.get", { runId })), at: now };
+      stepCache.set(runId, entry);
+    }
+    const { workflowId, workflowVersion } = entry.steps.run ?? {};
+    let workflow: Workflow | undefined;
+    if (workflowId) {
+      const key = `${workflowId}@${workflowVersion ?? ""}`;
+      let pending = workflows.get(key);
+      if (!pending) {
+        // A definition that cannot be read leaves only the steps the run has reached.
+        pending = rpc("workflows.get", { id: workflowId, ...(workflowVersion ? { version: workflowVersion } : {}) })
+          .then((result) => WorkflowSchema.parse(result).workflow)
+          .catch(() => {
+            workflows.delete(key);
+            return undefined;
+          });
+        workflows.set(key, pending);
+      }
+      workflow = await pending;
+    }
+    const age = Math.max(0, now - entry.at);
+    return stepMarks(entry.steps, workflow).map((mark) =>
+      mark.durationMs !== undefined && (mark.state === "running" || mark.state === "asking")
+        ? { ...mark, durationMs: mark.durationMs + age }
+        : mark,
+    );
+  }
 
   async function rpc(method: string, params: unknown): Promise<unknown> {
     const id = nextId;
@@ -210,7 +249,18 @@ export function createLiveOrreryClient(url: string, token: string, secrets: stri
         limit: 20,
         dryRuns: "exclude",
       });
-      return normalizeRuns(result, now, new Date().toISOString());
+      const listed = normalizeRuns(result, now, new Date().toISOString());
+      const open = new Set(listed.runs.map((run) => run.id));
+      for (const id of stepCache.keys()) if (!open.has(id)) stepCache.delete(id);
+      // Steps are extra. A run whose steps cannot be read is still listed.
+      const steps = await Promise.allSettled(listed.runs.map((run) => stepsOf(run.id, now)));
+      return {
+        asOf: listed.asOf,
+        runs: listed.runs.map((run, index) => {
+          const found = steps[index];
+          return found?.status === "fulfilled" && found.value?.length ? { ...run, steps: found.value } : run;
+        }),
+      };
     },
     async answer(command) {
       if ("always" in command) throw new Error("standing grants are not sent");
@@ -229,12 +279,16 @@ export function createLiveOrreryClient(url: string, token: string, secrets: stri
       await rpc("runs.resume", { runId });
     },
     watch(onEvent) {
-      return watchOrrery(url, token, onEvent);
+      return watchOrrery(url, token, (runId) => {
+        if (runId) stepCache.delete(runId);
+        else stepCache.clear();
+        onEvent();
+      });
     },
   };
 }
 
-function watchOrrery(url: string, token: string, onEvent: () => void): () => void {
+function watchOrrery(url: string, token: string, onEvent: (runId?: string) => void): () => void {
   let stopped = false;
   let socket: WebSocket | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -266,13 +320,15 @@ function watchOrrery(url: string, token: string, onEvent: () => void): () => voi
       );
     });
     ws.on("message", (data) => {
-      let message: { kind?: string; method?: string };
+      let message: { kind?: string; method?: string; params?: { runId?: unknown } };
       try {
-        message = JSON.parse(data.toString()) as { kind?: string; method?: string };
+        message = JSON.parse(data.toString()) as typeof message;
       } catch {
         return;
       }
-      if (message.kind === "notification") onEvent();
+      if (message.kind !== "notification") return;
+      const runId = message.params?.runId;
+      onEvent(typeof runId === "string" ? runId : undefined);
     });
     ws.on("close", () => {
       if (stopped) return;
