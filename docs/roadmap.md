@@ -33,6 +33,8 @@ Still open, including items Casey has not finished on device:
 - **Gestures on device after the later layout work.** List swipe focus, a single tap with missing `eventType`, double-tap back, landing-page system exit, long-press refresh, and whether the header clips.
 - **iPhone background behavior.** BLE and the Even WebView when the phone locks: socket drops, timer freeze, reconnect on `FOREGROUND_ENTER_EVENT`, HTTP inbox refresh. QR sideload is not the same as a packaged build for that test.
 - **Live Orrery daemon.** Tests use an in-memory mock shaped like `inputs.list`, `inputs.answer`, `runs.list`, and `runs.resume`. A real daemon, including `step.changed` notifications, has not been exercised from this repo.
+- **Live Moot.** The client is tested against a mock and a local fake server. It has not read from or posted to a real Moot.
+- **Moot directions on G2.** The four Moot directions were drawn in the Even Hub simulator with sample messages. They have not been worn.
 - **Live GitHub GraphQL.** Check-state mapping is unit tested. The query has not been sent to `api.github.com` from this project.
 - **Packaged install.** `vite build` succeeds. `evenhub pack`, `evenhub create`, and a private build install on the phone were not run as part of landing the app. `evenhub qr` for a LAN preview is documented; an end-to-end QR session on Casey's iPhone is not recorded as confirmed.
 - **Tailscale serve origin.** Publishing the bridge with `tailscale serve` and putting that exact HTTPS origin in `app.json` (no wildcards) is documented and untested from the phone.

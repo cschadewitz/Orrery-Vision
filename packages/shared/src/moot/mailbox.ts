@@ -86,7 +86,7 @@ const surface: Surface<MailboxState> = {
     if (state.view === "thread" && state.threadId) {
       if (action.do === "back") return { state: { ...state, view: "threads", note: undefined } };
       if (action.do === "move") {
-        return { state: { ...state, note: undefined, page: readerTurn(openedText(world.moot?.opened?.[state.threadId], world.now), state.page, action.dir) } };
+        return { state: { ...state, note: undefined, page: readerTurn(openedText(world.moot?.opened?.[state.threadId], world.now), state.page, action.dir, "last") } };
       }
       if (action.do !== "select") return { state };
       const ask = askIn(state, world);
@@ -142,7 +142,8 @@ const surface: Surface<MailboxState> = {
     const trouble = problem(world);
     if (trouble) return problemPage(world, trouble);
     if (state.view === "thread" && state.threadId) {
-      const help = askIn(state, world) ? "Tap to reply. Swipe for older." : unreadIn(world, state.threadId).length ? "Tap marks it read. Swipe for older." : "Swipe for older. Double-tap back.";
+      const ask = askIn(state, world);
+      const help = ask ? `Tap ${ask.answerable ? "to reply" : "for options"}. Swipe for older.` : unreadIn(world, state.threadId).length ? "Tap marks it read. Swipe for older." : "Swipe for older. Double-tap back.";
       return threadPage(world, state.threadId, state.page, state.note ?? help);
     }
     const threads = world.moot?.threads ?? [];

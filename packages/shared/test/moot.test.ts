@@ -16,7 +16,8 @@ import {
   type Step,
   type World,
 } from "../src/index.js";
-import { replyKey, threadText } from "../src/moot/parts.js";
+import { INNER } from "../src/ui/draw.js";
+import { pagesOf, replyKey, threadText } from "../src/moot/parts.js";
 import { question } from "../src/moot/one-inbox.js";
 
 const T0 = Date.parse("2026-12-25T04:00:00.000Z");
@@ -299,7 +300,7 @@ function check(screen: Screen) {
     expect(box.y + box.h).toBeLessThanOrEqual(CANVAS_HEIGHT);
     expect(Buffer.byteLength(box.text ?? "")).toBeLessThanOrEqual(999);
     const edge = 2 * ((box.pad ?? 0) + (box.border ?? 0));
-    const lines = measureTextWrap(box.text ?? "", box.w - edge).lineCount;
+    const lines = measureTextWrap(box.text ?? "", box.w - edge - (box.w > 300 ? 8 : 0)).lineCount;
     expect(lines * LINE_HEIGHT, `${box.name}: ${box.text}`).toBeLessThanOrEqual(box.h - edge);
   }
 }
@@ -365,6 +366,18 @@ describe("text", () => {
     expect(value).toContain("Message 59");
     expect(value).not.toContain("Message 3 ");
     expect(value.startsWith("Older messages are in Moot.")).toBe(true);
+  });
+
+  it("fills the newest page of a thread and loses nothing", () => {
+    const value = Array.from({ length: 200 }, (_, index) => `word${index}`).join(" ");
+    const pages = pagesOf(value, 8, "last");
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.join(" ")).toBe(value);
+    expect(measureTextWrap(pages[pages.length - 1]!, INNER).lineCount).toBe(8);
+    const talk = pagesOf(`${"old words ".repeat(90)}\n\nGrok 12m: ${"new words ".repeat(40)}`, 8, "last");
+    expect(talk[talk.length - 1]!.startsWith("Grok 12m:")).toBe(true);
+    expect(pagesOf("", 8, "last")).toEqual([""]);
+    expect(pagesOf("x".repeat(2000), 8, "last").join("")).toBe("x".repeat(2000));
   });
 
   it("puts the question on an inbox row", () => {

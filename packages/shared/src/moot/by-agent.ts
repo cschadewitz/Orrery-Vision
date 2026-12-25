@@ -116,12 +116,12 @@ function panelText(row: Row, now: number): string {
   const ask = row.asks[0];
   const parts: string[] = [];
   if (ask) {
-    parts.push(`${fit(`${ask.subject}, ${age(ask.at, now)}`, PANEL_W - 14)}\n${clip(messageBody(ask), PANEL_W - 14, row.updates.length || row.asks.length > 1 ? 4 : 6)}`);
+    parts.push(`${fit(`${ask.subject}, ${age(ask.at, now)}`, PANEL_W - 22)}\n${clip(messageBody(ask), PANEL_W - 22, row.updates.length || row.asks.length > 1 ? 4 : 6)}`);
   }
   if (row.asks.length > 1) parts.push(`And ${plural(row.asks.length - 1, "more ask")}.`);
   if (row.updates.length && row.asks.length <= 1) {
     const update = row.updates[0]!;
-    parts.push(`${fit(`${update.subject}, ${age(update.at, now)}`, PANEL_W - 14)}\n${clip(messageBody(update), PANEL_W - 14, ask ? 1 : 5)}`);
+    parts.push(`${fit(`${update.subject}, ${age(update.at, now)}`, PANEL_W - 22)}\n${clip(messageBody(update), PANEL_W - 22, ask ? 1 : 5)}`);
   }
   return parts.join("\n") || `${row.name} wants nothing from you.${row.paused ? " It is paused." : ""}`;
 }
@@ -199,7 +199,7 @@ const surface: Surface<ByAgentState> = {
         boxes: [
           ...top,
           text("names", BODY_Y, cursorRows(names, focus, NAMES_W, READER_LINES).text, { w: NAMES_W, h: READER_LINES * LINE_HEIGHT + 2, level: 3 }),
-          text("panel", BODY_Y, panelText(row, world.now), { x: PANEL_X, w: PANEL_W, h: READER_LINES * LINE_HEIGHT + 8, border: 1, pad: 3, capture: true }),
+          text("panel", BODY_Y, panelText(row, world.now), { x: PANEL_X, w: PANEL_W, h: READER_LINES * LINE_HEIGHT + 10, border: 1, pad: 6, capture: true }),
           hint(state.note ?? help),
         ],
       };

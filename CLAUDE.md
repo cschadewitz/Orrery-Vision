@@ -47,7 +47,7 @@ Device, Tailscale, tokens, packing, and the mic test are in [docs/setup.md](docs
 | Path | Role |
 | --- | --- |
 | `apps/glasses` | Even Hub Plugin. Vite + TypeScript, `@evenrealities/even_hub_sdk` 0.0.16 |
-| `services/bridge` | Node service. CORS, pairing, Orrery and GitHub proxies, mic-test clip store |
+| `services/bridge` | Node service. CORS, pairing, Orrery, GitHub and Moot proxies, mic-test clip store |
 | `packages/shared` | Bridge messages, view model, layout math, motion, mic helpers |
 | `tools/` | Dev launchers, LAN host pick, whitelist origin helper |
 | `docs/` | Setup, SDK gotchas, threat model, decisions, roadmap, research |
@@ -82,7 +82,8 @@ These rules are non-negotiable:
 
 - "Always" approval options are never offered on the glasses. Standing-grant choices are stripped from the inbox. `POST /v1/answer` rejects any body that contains an `always` field, and rejects an option id that looks like a standing grant.
 - GitHub integration stays read-only. The bridge lists open pull requests and CI rollup. It has no route that merges, comments, or pushes.
-- Orrery and GitHub tokens stay on the local bridge. They never reach the glasses. The glasses store only the bridge URL and a bridge session key.
+- Orrery, GitHub and Moot tokens stay on the local bridge. They never reach the glasses. The glasses store only the bridge URL and a bridge session key.
+- Moot owner approvals are never answered from the glasses. Moot replies take the same two taps as a gate, and the bridge works out who gets them.
 - Pairing is confirmed only from localhost. `POST /v1/pair/confirm` accepts a loopback peer. The glasses poll until the session token appears.
 
 A gate uses two taps: the first arms the highlighted option, the second confirms. Free-text questions are shown and cannot be answered on the glasses today.

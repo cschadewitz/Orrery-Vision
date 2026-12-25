@@ -1,5 +1,7 @@
 import type { Input } from "../input.js";
+import { measureTextWrap } from "@evenrealities/pretext";
 import { LINE_HEIGHT, paginate } from "../pages.js";
+import { glassesText } from "../text.js";
 import { formatElapsed, oneLine } from "../text.js";
 import { confirmMove, confirmSelect, disarm, expire, isArmed, newConfirm, release, SEND_TIMER, TIMING, type Confirm } from "../ui/confirm.js";
 import { header, hint, INNER, MARK, optionRow, text } from "../ui/draw.js";
@@ -106,21 +108,46 @@ export function mootWaiting(world: World): Waiting[] {
 const paged = new Map<string, string[]>();
 
 /** Screens are drawn every second, and wrapping a long thread is slow. */
-export function pagesOf(value: string, lines: number, px = INNER): string[] {
-  const key = `${px}:${lines}:${value}`;
+export function pagesOf(value: string, lines: number, fill: "first" | "last" = "first"): string[] {
+  const key = `${fill}:${lines}:${value}`;
   const known = paged.get(key);
   if (known) return known;
-  const pages = paginate(value, px, lines);
+  const pages = fill === "last" ? pagesFromEnd(value, lines) : paginate(value, INNER, lines);
   if (paged.size >= 24) paged.delete(paged.keys().next().value as string);
   paged.set(key, pages);
   return pages;
+}
+
+/** Pages filled from the end, so a thread that opens on its newest page shows a full one. */
+function pagesFromEnd(value: string, lines: number): string[] {
+  let rest = glassesText(value).replace(/\n{3,}/g, "\n\n").trim();
+  const pages: string[] = [];
+  while (rest && measureTextWrap(rest, INNER).lineCount > lines) {
+    const starts = [...rest.matchAll(/\s+/g)].map((gap) => gap.index + gap[0].length);
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (measureTextWrap(rest.slice(starts[middle]), INNER).lineCount <= lines) high = middle;
+      else low = middle + 1;
+    }
+    // Start at a whole message when that still fills half the page.
+    const message = starts.find((at, index) => index >= low && rest.slice(0, at).endsWith("\n\n"));
+    const whole = message !== undefined && measureTextWrap(rest.slice(message), INNER).lineCount * 2 >= lines;
+    const start = whole ? message : starts[low];
+    // One word longer than a page: cut it from the front instead.
+    if (start === undefined) return [...paginate(rest, INNER, lines), ...pages];
+    pages.unshift(rest.slice(start));
+    rest = rest.slice(0, start).trimEnd();
+  }
+  return rest || pages.length === 0 ? [rest, ...pages] : pages;
 }
 
 export function messageBody(message: MootMessage): string {
   return message.cut ? `${message.body}\n\nThe rest is in Moot.` : message.body;
 }
 
-/** What the glasses keep of a thread. `paginate` stops at 40 pages, and the newest message has to be among them. */
+/** What the glasses keep of a thread. Wrapping gets slow long before a thread gets this long. */
 const THREAD_CHARS = 6000;
 
 export function threadText(messages: readonly MootMessage[], older: boolean, now: number): string {
@@ -156,8 +183,8 @@ export function turn(page: number, dir: "up" | "down", count: number): number {
 }
 
 /** A page of text with no choices. Page -1 is the last one. */
-export function readerPage(world: World, title: string, status: string, value: string, page: number, help: string): Page {
-  const pages = pagesOf(value, READER_LINES);
+export function readerPage(world: World, title: string, status: string, value: string, page: number, help: string, fill?: "first" | "last"): Page {
+  const pages = pagesOf(value, READER_LINES, fill);
   const index = page < 0 ? pages.length - 1 : Math.min(page, pages.length - 1);
   return {
     boxes: [
@@ -168,8 +195,8 @@ export function readerPage(world: World, title: string, status: string, value: s
   };
 }
 
-export function readerTurn(value: string, page: number, dir: "up" | "down"): number {
-  const count = pagesOf(value, READER_LINES).length;
+export function readerTurn(value: string, page: number, dir: "up" | "down", fill?: "first" | "last"): number {
+  const count = pagesOf(value, READER_LINES, fill).length;
   return turn(page < 0 ? count - 1 : Math.min(page, count - 1), dir, count);
 }
 

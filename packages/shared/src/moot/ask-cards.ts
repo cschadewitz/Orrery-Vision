@@ -141,7 +141,7 @@ function input(state: AskCardsState, event: Input, world: World): Step<AskCardsS
 
   if (action.do === "back") return { state: { ...state, view: state.card ? "card" : "threads" } };
   if (action.do === "move" && state.threadId) {
-    return { state: { ...state, page: readerTurn(openedText(world.moot?.opened?.[state.threadId], world.now), state.page, action.dir) } };
+    return { state: { ...state, page: readerTurn(openedText(world.moot?.opened?.[state.threadId], world.now), state.page, action.dir, "last") } };
   }
   return { state };
 }
@@ -239,7 +239,7 @@ const surface: Surface<AskCardsState> = {
 export function threadPage(world: World, id: string, page: number, help: string): Page {
   const item = world.moot?.threads.find((thread) => thread.id === id);
   const opened = world.moot?.opened?.[id];
-  return readerPage(world, item?.subject ?? opened?.page?.subject ?? "Thread", item?.who ?? "", openedText(opened, world.now), page, help);
+  return readerPage(world, item?.subject ?? opened?.page?.subject ?? "Thread", item?.who ?? "", openedText(opened, world.now), page, help, "last");
 }
 
 export const askCards: MootDirection = { id: "ask-cards", label: "Ask cards", surface, waiting: mootWaiting };

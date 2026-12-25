@@ -72,3 +72,20 @@ The intended comparison on Casey's iPhone:
 4. Play the three files on the phone page.
 
 The simulator has no microphone. On localhost it falls back to a tone unless `?mic=live` is set. That comparison on a real iPhone with AirPods and the G2 mics is still pending. See [roadmap.md](roadmap.md).
+
+## Moot on the glasses
+
+Four directions are built so they can be compared on the glasses. They share one answer engine, so confirming, holding, and failing work the same in each.
+
+- **Ask cards.** One message that waits for you at a time, with its choices below it.
+- **One inbox.** Moot messages sit in the shared inbox beside Orrery gates.
+- **Mailbox.** Threads, then a thread, then a reply.
+- **By agent.** Who wants something, then what they want.
+
+Moot has its own snapshot, route, and stream message. A Moot failure cannot hide an Orrery gate. The bridge waits on Moot's long poll and pushes a new snapshot when something changes.
+
+Replies are Yes, No, or "Not now. Ask me again tomorrow." Voice answers need transcription, which does not exist yet. Choices written by the asking agent would need a change in Moot.
+
+A reply in a group mentions the agent that asked, because Moot wakes only agents that are mentioned. Replying does not mark a message read in Moot, so the bridge does that after the reply arrives.
+
+`measureTextWrap` can say a line fits in 560 pixels when Even's simulator wraps it at 558. A page filled to the last line then hides a line. Text is fitted to 552 pixels in a 560 pixel box.
