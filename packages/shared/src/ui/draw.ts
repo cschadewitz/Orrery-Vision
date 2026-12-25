@@ -98,8 +98,13 @@ export function windowStart(count: number, focus: number, size: number): number 
 
 /** Side by side options in one box, so moving the arrow is a single flicker-free update. */
 export function optionRow(labels: readonly string[], focus: number, px = INNER): string {
+  const gap = "\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0";
+  const row = (texts: readonly string[]) => texts.map((label, index) => (index === focus ? `${MARK.cursor} ` : NO_CURSOR) + label).join(gap);
+  const whole = labels.map(oneLine);
+  // Cut labels only when the row is really too long.
+  if (measureTextWrap(row(whole), px).lineCount <= 1) return row(whole);
   const room = Math.floor((px - (labels.length - 1) * 30) / Math.max(1, labels.length));
-  return labels.map((label, index) => (index === focus ? `${MARK.cursor} ` : NO_CURSOR) + pxTruncate(oneLine(label), Math.max(40, room - 26))).join("\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0");
+  return row(whole.map((label) => pxTruncate(label, Math.max(40, room - 26))));
 }
 
 export const page = (...boxes: Box[]): Page => ({ boxes });
